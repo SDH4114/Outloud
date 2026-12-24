@@ -30,7 +30,7 @@ let package = Package(
         .executableTarget(
             name: "Natter",
             dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"],
-            // TRIAL lets scripts/trial.sh drive the app. A Release build has it only when asked (scripts/app.sh Trial).
+            // TRIAL lets scripts/trial.sh drive the app. Release has it only when asked: scripts/app.sh Trial.
             swiftSettings: [.defaultIsolation(MainActor.self), .define("TRIAL", .when(configuration: .debug))]
                 + (Context.environment["NATTER_TRIAL_BUILD"] == nil ? [] : [.define("TRIAL")])
         ),

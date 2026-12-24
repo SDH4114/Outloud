@@ -9,8 +9,8 @@ if [[ "$configuration" == Trial ]]; then
     configuration=Release
     export NATTER_TRIAL_BUILD=1
 fi
-scripts/build.sh Natter "$configuration" >/dev/null
-products="build/Build/Products/$configuration" app="dist/Natter.app"
+binary="$(scripts/build.sh Natter "$configuration")"
+products="$(dirname "$binary")" app="dist/Natter.app"
 
 if [[ ! -f build/Natter.icns || scripts/icon.swift -nt build/Natter.icns ]]; then
     swift scripts/icon.swift build/Natter.iconset
