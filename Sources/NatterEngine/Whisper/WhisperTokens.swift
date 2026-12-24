@@ -1,0 +1,53 @@
+import Foundation
+import Tokenizers
+
+/// Whisper's special tokens and its text tokenizer.
+struct WhisperTokens {
+    /// In the order their tokens follow `<|startoftranscript|>`.
+    static let languages = """
+        en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la \
+        mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be \
+        tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue
+        """.split(separator: " ").map(String.init)
+
+    let text: any Tokenizer
+    let endOfText = 50257
+    let start = 50258
+    let languageCount: Int
+    let suppressed: [Int]
+
+    var transcribe: Int { start + languageCount + 2 }
+    var startOfPrevious: Int { start + languageCount + 4 }
+    var noSpeech: Int { start + languageCount + 5 }
+    var noTimestamps: Int { start + languageCount + 6 }
+    var firstTimestamp: Int { start + languageCount + 7 }
+
+    init(directory: URL, vocabulary: Int) async throws {
+        let count = vocabulary - 51766
+        guard count == 99 || count == 100 else { throw EngineError.unsupportedModel(directory.lastPathComponent) }
+        languageCount = count
+        text = try await AutoTokenizer.from(modelFolder: directory)
+        struct Generation: Decodable { let suppress_tokens: [Int]? }
+        let generation = (try? Data(contentsOf: directory.appending(path: "generation_config.json")))
+            .flatMap { try? JSONDecoder().decode(Generation.self, from: $0) }
+        suppressed = (generation?.suppress_tokens ?? []).filter { $0 >= 0 && $0 < vocabulary }
+    }
+
+    func token(forLanguage code: String) -> Int? {
+        Self.languages.prefix(languageCount).firstIndex(of: code).map { start + 1 + $0 }
+    }
+
+    func language(forToken token: Int) -> String? {
+        let index = token - start - 1
+        return (0..<languageCount).contains(index) ? Self.languages[index] : nil
+    }
+
+    func decode(_ tokens: [Int]) -> String { text.decode(tokens: tokens.filter { $0 < endOfText }) }
+
+    /// `text` as context the model takes for something said earlier. Whisper keeps at most 223 tokens.
+    func promptTokens(_ prompt: String, limit: Int = 200) -> [Int] {
+        guard !prompt.isEmpty else { return [] }
+        let ids = text.encode(text: " " + prompt, addSpecialTokens: false).filter { $0 < endOfText }
+        return ids.isEmpty ? [] : [startOfPrevious] + ids.prefix(limit)
+    }
+}

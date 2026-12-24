@@ -1,0 +1,61 @@
+import Foundation
+import Testing
+@testable import NatterEngine
+
+/// Media files are made with ffmpeg, so these need it installed.
+@Suite(.enabled(if: MediaDecoder.ffmpegURL() != nil)) struct MediaTests {
+    private func make(_ name: String, _ arguments: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "natter-media-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: name)
+        let process = Process()
+        process.executableURL = MediaDecoder.ffmpegURL()
+        process.arguments = ["-nostdin", "-v", "error"] + arguments.split(separator: " ").map(String.init) + [url.path]
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+        return url
+    }
+
+    @Test(arguments: [
+        ("a.mp4", "-c:v h264_videotoolbox -c:a aac"), ("a.mov", "-c:v h264_videotoolbox -c:a pcm_s16le"),
+        ("a b.mkv", "-c:v h264_videotoolbox -c:a libopus"), ("a.webm", "-vn -c:a libopus"),
+        ("a.mp3", "-vn"), ("a.wav", "-vn"), ("a.flac", "-vn"), ("a.m4a", "-vn -c:a aac"),
+    ]) func readsSound(_ name: String, _ codecs: String) async throws {
+        let url = try make(name, "-f lavfi -i testsrc=d=2:s=320x240 -f lavfi -i sine=440:d=2:r=44100 \(codecs)")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let samples = try await MediaDecoder.samples(from: url)
+        #expect(abs(samples.count - 32_000) < 2_000)
+        let middle = samples[8_000..<24_000]
+        let crossings = zip(middle, middle.dropFirst()).filter { ($0 < 0) != ($1 < 0) }.count
+        #expect((870...890).contains(crossings), "440 Hz crosses zero 880 times a second")
+    }
+
+    @Test(arguments: ["silent.mp4", "silent.mkv"]) func aVideoWithoutSoundSaysSo(_ name: String) async throws {
+        let url = try make(name, "-f lavfi -i testsrc=d=1:s=320x240 -c:v h264_videotoolbox")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await #expect(throws: EngineError.noAudio) { try await MediaDecoder.samples(from: url) }
+    }
+
+    @Test func aTextFileIsRefused() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "natter-\(UUID().uuidString).txt")
+        try "not a video".write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+        await #expect(throws: EngineError.unreadableFile(url.lastPathComponent)) {
+            try await MediaDecoder.samples(from: url)
+        }
+    }
+}
+
+@Suite struct MelTests {
+    @Test(arguments: [80, 128]) func filtersMatchTheReference(_ mels: Int) {
+        let table = MelSpectrogram.filterTable(mels)
+        #expect(table.count == 201 * mels)
+        #expect(table.allSatisfy { $0 >= 0 })
+        // Slaney scaling gives every filter the same area: bins are 40 Hz apart.
+        for m in (mels / 2)..<mels {
+            let area = (0..<201).reduce(Float(0)) { $0 + table[$1 * mels + m] } * 40
+            #expect(abs(area - 1) < 0.1)
+        }
+    }
+}
