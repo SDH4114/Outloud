@@ -70,6 +70,12 @@ public enum MediaDecoder {
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
         process.standardError = errors
+        // Not waitUntilExit(): off the main thread it can miss the exit and wait for ever.
+        let (exits, exit) = AsyncStream.makeStream(of: Int32.self)
+        process.terminationHandler = {
+            exit.yield($0.terminationStatus)
+            exit.finish()
+        }
         try process.run()
         let (data, message) = await withTaskCancellationHandler {
             async let message = Task.detached { errors.fileHandleForReading.readDataToEndOfFile() }.value
@@ -78,9 +84,10 @@ public enum MediaDecoder {
         } onCancel: {
             process.terminate()
         }
-        process.waitUntilExit()
         try Task.checkCancellation()
-        guard process.terminationStatus == 0, data.count >= 4 else {
+        let status = await exits.first { _ in true }
+        try Task.checkCancellation()
+        guard status == 0, data.count >= 4 else {
             // ffmpeg's words for a file whose first audio stream doesn't exist.
             let noAudio = String(decoding: message, as: UTF8.self).contains("matches no streams")
             throw noAudio ? EngineError.noAudio : EngineError.unreadableFile(url.lastPathComponent)

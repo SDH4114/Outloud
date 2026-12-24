@@ -1,0 +1,258 @@
+import AppKit
+import NatterCore
+import NatterEngine
+import Observation
+
+/// One recording at a time, from the shortcut to the text in its place.
+@Observable
+final class Dictation {
+    enum Phase: Equatable {
+        case idle, listening, finishing
+        /// A short word on what went wrong, shown for a moment.
+        case notice(String)
+    }
+
+    private(set) var phase = Phase.idle
+    private(set) var purpose = ShortcutCenter.Purpose.dictate
+    private(set) var live = LiveText()
+    /// The last couple of seconds of loudness, newest last.
+    private(set) var levels = [Float](repeating: 0, count: Dictation.levelCount)
+    private(set) var isHandsFree = false
+    /// Whether this is surely a dictation. A modifier pressed for an ordinary shortcut starts one too,
+    /// and shouldn't make anything flash or beep.
+    private(set) var isSettled = false
+    private static let settling = Duration.milliseconds(180)
+    private static let firstGuess = AudioChunker.sampleRate * 3 / 2
+    static let levelCount = 28
+
+    @ObservationIgnored private unowned let app: AppModel
+    @ObservationIgnored private let recorder = Recorder()
+    @ObservationIgnored private var front = FrontApp(name: nil, bundleID: nil, document: nil, selection: nil)
+    @ObservationIgnored private var options = DecodeOptions()
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var meter: Task<Void, Never>?
+    @ObservationIgnored private var hide: Task<Void, Never>?
+    /// Stretches already decoded for good, and how many samples they cover.
+    @ObservationIgnored private var done: [Transcript] = []
+    @ObservationIgnored private var doneSamples = 0
+    @ObservationIgnored private var quietest = Recorder.silence
+    @ObservationIgnored private var loudest = Recorder.silence
+
+    init(app: AppModel) { self.app = app }
+
+    var isBusy: Bool { phase == .listening || phase == .finishing }
+
+    func start(_ purpose: ShortcutCenter.Purpose) {
+        guard !isBusy else { return }
+        hide?.cancel()
+        self.purpose = purpose
+        if let problem = app.problem(with: purpose) { return notify(problem) }
+        front = FrontApp.current(wantsSelection: purpose == .edit)
+        live = LiveText()
+        levels = levels.map { _ in 0 }
+        done = []
+        doneSamples = 0
+        quietest = -50
+        loudest = Recorder.silence
+        isHandsFree = false
+        isSettled = false
+        do {
+            try recorder.start()
+        } catch {
+            return notify(error.localizedDescription)
+        }
+        phase = .listening
+        app.engineIsNeeded()
+        options = DecodeOptions(languages: app.preferences.languages, expected: app.recentLanguage, prompt: vocabulary())
+        meter = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.sampleLevel()
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        work = Task { [weak self] in await self?.preview() }
+    }
+
+    func handsFree() { isHandsFree = phase == .listening }
+
+    func finish() {
+        guard phase == .listening else { return }
+        phase = .finishing
+        isSettled = true
+        let previewing = work
+        work = Task {
+            let samples = await recorder.finish()
+            meter?.cancel()
+            previewing?.cancel()
+            await previewing?.value
+            await deliver(samples)
+        }
+    }
+
+    func discard() {
+        guard isBusy else { return }
+        work?.cancel()
+        meter?.cancel()
+        recorder.stop()
+        phase = .idle
+        app.dictationEnded()
+    }
+
+    // MARK: - While talking
+
+    /// Decodes what has been said so far, over and over. Finished stretches are decoded once more
+    /// at full quality and kept, so that at the end only the last few seconds are left to do.
+    private func preview() async {
+        try? await Task.sleep(for: Self.settling)
+        guard !Task.isCancelled else { return }
+        isSettled = true
+        app.playStart()
+        guard await app.loadEngine() else { return }
+        var quick = options
+        quick.shortWindow = true
+        var seen = 0
+        while !Task.isCancelled {
+            let samples = recorder.samples
+            guard samples.count - seen > 4_800 else {
+                try? await Task.sleep(for: .milliseconds(40))
+                continue
+            }
+            seen = samples.count
+            let pending = Array(samples[doneSamples...])
+            // A shorter beginning is often taken for another language.
+            if done.isEmpty, pending.count < Self.firstGuess { continue }
+            do {
+                if let cut = Self.cut(pending) {
+                    let stretch = try await app.engine.transcribe(Array(pending[..<cut]), options: options)
+                    try Task.checkCancellation()
+                    done.append(stretch)
+                    doneSamples += cut
+                    options.expected = stretch.language ?? options.expected
+                    quick.expected = options.expected
+                    live.commit(stretch.text)
+                } else {
+                    let guess = try await app.engine.transcribe(pending, options: quick)
+                    try Task.checkCancellation()
+                    if !TextCleanup.isInvention(guess.text) { live.update(guess.text) }
+                }
+            } catch { return }
+        }
+    }
+
+    /// Where to end the current stretch: in a pause once there's enough of it, or at the quietest
+    /// moment when nobody pauses for breath.
+    static func cut(_ pending: [Float]) -> Int? {
+        let rate = AudioChunker.sampleRate
+        if pending.count > 10 * rate, let pause = AudioChunker.lastPause(in: pending, from: 7 * rate) { return pause }
+        guard pending.count > 26 * rate else { return nil }
+        return AudioChunker(maxSeconds: 25, searchSeconds: 15).chunks(pending).first?.upperBound
+    }
+
+    /// Drawn against the room's own quiet and the voice's own peaks, so a soft voice or a distant
+    /// microphone moves the waveform as much as a loud one.
+    private func sampleLevel() {
+        let now = recorder.decibels
+        quietest = min(quietest + 0.05, now)
+        loudest = max(loudest - 0.1, now, quietest + 20)
+        levels.removeFirst()
+        levels.append(min(max((now - quietest - 4) / (loudest - quietest - 4), 0), 1))
+    }
+
+    /// The user's own words and the project's, as a hint of what may come up.
+    private func vocabulary() -> String {
+        var words = app.preferences.words
+        if app.preferences.usesProjectWords {
+            let folder = front.document.flatMap(ProjectVocabulary.root(containing:)) ?? app.preferences.project
+            if let folder { words += app.projectWords.words(for: folder) }
+        }
+        return words.isEmpty ? "" : words.prefix(60).joined(separator: ", ") + "."
+    }
+
+    // MARK: - Afterwards
+
+    private func deliver(_ samples: [Float]) async {
+        do {
+            let released = ContinuousClock.now
+            guard await app.loadEngine() else { throw EngineError.notLoaded }
+            var parts = done
+            let rest = Array(samples[min(doneSamples, samples.count)...])
+            if rest.count > 3_200 { parts.append(try await app.engine.transcribe(rest, options: options)) }
+            try Task.checkCancellation()
+            Log.timing.info("Text ready \((ContinuousClock.now - released).description, privacy: .public) after \(samples.count / 16_000) s of speech, \(rest.count / 16_000) s of it left to decode")
+
+            var heard = Transcript(segments: parts.flatMap(\.segments), language: parts.last?.language)
+            if TextCleanup.isInvention(heard.text) { heard.segments = [] }
+            guard !heard.text.isEmpty else { return notify("Didn’t catch that") }
+
+            var text = heard.text
+            if app.preferences.removesHesitations { text = TextCleanup.removeHesitations(text) }
+            text = Snippets.expand(text, with: app.preferences.snippets)
+            let duration = Double(samples.count) / 16_000
+            switch purpose {
+            case .dictate: try await type(text, heard, duration)
+            case .inbox: try file(text, heard, duration)
+            case .edit: try await edit(text, heard, duration)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            notify(error.localizedDescription)
+        }
+    }
+
+    private func type(_ plain: String, _ heard: Transcript, _ duration: Double) async throws {
+        var text = plain
+        var problem: String?
+        let assistant = Assistant(app.preferences)
+        if assistant.isOn, let style = app.preferences.styles.first(where: { $0.bundleID == front.bundleID }) {
+            do {
+                text = try await assistant.answer(Instructions.restyle(plain, style: style.instructions))
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // The words matter more than their polish.
+                problem = "Typed without the style: \(error.localizedDescription)"
+            }
+        }
+        record(.dictation, heard, text, front.name, duration)
+        if !app.paster.paste(text) { problem = "Copied. Allow Accessibility to type it for you." }
+        end(problem)
+    }
+
+    private func file(_ text: String, _ heard: Transcript, _ duration: Double) throws {
+        record(.inbox, heard, text, "Inbox", duration)
+        guard let folder = app.preferences.inboxFolder else { return notify("Choose a folder for the inbox in Settings") }
+        try Inbox.append(text, to: folder)
+        end(nil)
+    }
+
+    private func edit(_ request: String, _ heard: Transcript, _ duration: Double) async throws {
+        var selection = front.selection ?? ""
+        if selection.isEmpty { selection = await app.paster.copySelection() }
+        let text = try await Assistant(app.preferences).answer(Instructions.edit(selection, request: request))
+        record(.edit, heard, text, front.name, duration)
+        end(app.paster.paste(text) ? nil : "Copied. Allow Accessibility to type it for you.")
+    }
+
+    private func record(
+        _ kind: HistoryEntry.Kind, _ heard: Transcript, _ text: String, _ source: String?, _ duration: Double
+    ) {
+        app.record(HistoryEntry(
+            kind: kind, transcript: heard, output: text == heard.text ? nil : text, source: source, duration: duration))
+    }
+
+    private func end(_ problem: String?) {
+        if let problem { return notify(problem) }
+        phase = .idle
+        app.dictationEnded()
+    }
+
+    private func notify(_ message: String) {
+        phase = .notice(message)
+        app.dictationEnded()
+        hide = Task {
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled, case .notice = phase { phase = .idle }
+        }
+    }
+}

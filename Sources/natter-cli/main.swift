@@ -3,8 +3,8 @@ import NatterCore
 import NatterEngine
 
 // natter-cli get <model>...
-// natter-cli bench <refs.json> <model>... [--languages ru,en] [--short] [--timestamps] [--verbose] [--prompt text]
-// natter-cli transcribe <file.wav> <model> [same flags] [--batch n]
+// natter-cli bench <refs.json> <model>... [--languages ru,en] [--short] [--timestamps] [--verbose] [--prompt text] [--expect right|wrong]
+// natter-cli transcribe <file> <model> [same flags] [--batch n]
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -26,6 +26,8 @@ var arguments = Array(CommandLine.arguments.dropFirst())
 var options = DecodeOptions()
 options.shortWindow = flag("--short")
 let verbose = flag("--verbose")
+/// Bench only: tell the engine to expect each clip's own language, or some other one.
+let expectation = value("--expect")
 options.timestamps = flag("--timestamps")
 options.languages = value("--languages")?.split(separator: ",").map(String.init) ?? []
 options.prompt = value("--prompt") ?? ""
@@ -74,6 +76,9 @@ guard let command = arguments.first else { fail("usage: natter-cli get|bench|tra
 arguments.removeFirst()
 let engine = WhisperEngine()
 
+do { try await run() } catch { fail(error.localizedDescription) }
+
+@MainActor func run() async throws {
 switch command {
 case "get":
     for id in arguments {
@@ -96,6 +101,8 @@ case "bench":
         var wrongLanguage = 0
         for (clip, samples) in zip(clips, audio) {
             var transcript = Transcript()
+            if expectation == "right" { options.expected = clip.lang }
+            if expectation == "wrong" { options.expected = ["ru": "en", "en": "az", "az": "ru"][clip.lang] }
             times.append(milliseconds(try await clock.measure {
                 transcript = try await engine.transcribe(samples, options: options)
             }))
@@ -117,7 +124,7 @@ case "bench":
 
 case "transcribe":
     guard arguments.count == 2 else { fail("transcribe needs a file and a model") }
-    let samples = try readWAV(URL(filePath: arguments[0]))
+    let samples = try await MediaDecoder.samples(from: URL(filePath: arguments[0]))
     try await engine.load(try await model(arguments[1]))
     var transcript = Transcript()
     let time = try await clock.measure { transcript = try await engine.transcribe(samples, options: options) }
@@ -125,4 +132,5 @@ case "transcribe":
     print("-- \(transcript.language ?? "?"), \(milliseconds(time)) ms for \(samples.count / 16_000) s")
 
 default: fail("unknown command \(command)")
+}
 }

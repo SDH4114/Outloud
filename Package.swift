@@ -27,7 +27,13 @@ let package = Package(
                 .product(name: "HuggingFace", package: "swift-huggingface"),
             ]
         ),
-        .executableTarget(name: "Natter", dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"]),
+        .executableTarget(
+            name: "Natter",
+            dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"],
+            // TRIAL lets scripts/trial.sh drive the app. A Release build has it only when asked (scripts/app.sh Trial).
+            swiftSettings: [.defaultIsolation(MainActor.self), .define("TRIAL", .when(configuration: .debug))]
+                + (Context.environment["NATTER_TRIAL_BUILD"] == nil ? [] : [.define("TRIAL")])
+        ),
         .executableTarget(name: "natter-cli", dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"]),
         .testTarget(name: "NatterEngineTests", dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"]),
     ]

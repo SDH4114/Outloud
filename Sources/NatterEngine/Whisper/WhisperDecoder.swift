@@ -20,17 +20,22 @@ struct WhisperDecoder {
 
     struct Options {
         var languages: [String] = []
+        var expected: String?
         var prompt: [Int] = []
         var timestamps = false
         var temperature: Float = 0
     }
 
     /// `audio` is the encoder's output, `[batch, positions, state]`.
+    /// How far the expected language is favoured, as a difference of logits. Measured (docs/benchmarks.md):
+    /// enough to settle a phrase of 1.5 s, too little to override 3 s of another language.
+    private static let favour: Float = 3
+
     func decode(_ audio: MLXArray, options: Options) throws -> [Row] {
         let batch = audio.dim(0)
         let audioKV = network.decoder.audioKeyValues(audio)
         var rows = [Row](repeating: Row(), count: batch)
-        let languageTokens = detectLanguage(audioKV, allowed: options.languages, rows: &rows)
+        let languageTokens = detectLanguage(audioKV, options, rows: &rows)
 
         // [previous text] start, language, task[, no timestamps]
         var prefix: [[Int]] = languageTokens.map { options.prompt + [tokens.start, $0, tokens.transcribe] }
@@ -83,18 +88,44 @@ struct WhisperDecoder {
         return rows
     }
 
-    /// Picks each window's language among `allowed` (all of them when empty) from how the model
-    /// would open the transcript, and notes how likely the window is to have no speech.
-    private func detectLanguage(_ audio: [KeyValues], allowed: [String], rows: inout [Row]) -> [Int] {
-        var past = [KeyValues?](repeating: nil, count: network.dimensions.textLayers)
-        let start = MLXArray([Int32](repeating: Int32(tokens.start), count: rows.count), [rows.count, 1])
-        let logits = network.decoder.logits(network.decoder(start, offset: 0, past: &past, audio: audio)[0..., 0])
-        let noSpeech = softmax(logits, axis: -1)[0..., tokens.noSpeech]
+    /// How strongly each clip of `audio` sounds like the language in `main` rather than its likeliest
+    /// one, as a difference of logits; zero when they are the same.
+    func rival(of main: Int, in audio: MLXArray, options: Options) -> [(language: Int, lead: Float)] {
+        let ids = candidates(options)
+        let logits = languageLogits(network.decoder.audioKeyValues(audio), count: audio.dim(0))
+            .take(MLXArray(ids.map(Int32.init)), axis: 1).asType(.float32)
+        let own = ids.firstIndex(of: main) ?? 0
+        let best = argMax(logits, axis: -1)
+        let lead = logits.max(axis: -1) - logits[0..., own]
+        eval(best, lead)
+        return zip(best.asArray(Int32.self), lead.asArray(Float.self)).map { (ids[Int($0)], $1) }
+    }
 
-        var candidates = allowed.compactMap(tokens.token(forLanguage:))
-        if candidates.isEmpty { candidates = Array((tokens.start + 1)...(tokens.start + tokens.languageCount)) }
+    private func candidates(_ options: Options) -> [Int] {
+        let allowed = options.languages.compactMap(tokens.token(forLanguage:))
+        return allowed.isEmpty ? Array((tokens.start + 1)...(tokens.start + tokens.languageCount)) : allowed
+    }
+
+    private func favours(_ candidates: [Int], _ options: Options) -> [Float] {
+        let expected = options.expected.flatMap(tokens.token(forLanguage:))
+        return candidates.map { $0 == expected ? Self.favour : 0 }
+    }
+
+    /// What the model would open the transcript with.
+    private func languageLogits(_ audio: [KeyValues], count: Int) -> MLXArray {
+        var past = [KeyValues?](repeating: nil, count: network.dimensions.textLayers)
+        let start = MLXArray([Int32](repeating: Int32(tokens.start), count: count), [count, 1])
+        return network.decoder.logits(network.decoder(start, offset: 0, past: &past, audio: audio)[0..., 0])
+    }
+
+    /// Picks each window's language among the allowed ones (all of them when empty) from how the model
+    /// would open the transcript, and notes how likely the window is to have no speech.
+    private func detectLanguage(_ audio: [KeyValues], _ options: Options, rows: inout [Row]) -> [Int] {
+        let logits = languageLogits(audio, count: rows.count)
+        let noSpeech = softmax(logits, axis: -1)[0..., tokens.noSpeech]
+        let candidates = candidates(options)
         let ids = MLXArray(candidates.map(Int32.init))
-        let best = argMax(logits.take(ids, axis: 1), axis: -1)
+        let best = argMax(logits.take(ids, axis: 1) + MLXArray(favours(candidates, options)), axis: -1)
         eval(best, noSpeech)
         let picks = best.asArray(Int32.self).map { candidates[Int($0)] }
         let silence = noSpeech.asArray(Float.self)

@@ -8,6 +8,20 @@ private func tone(_ seconds: Double, level: Float = 0.2) -> [Float] {
 private func silence(_ seconds: Double) -> [Float] { [Float](repeating: 0.0003, count: Int(seconds * 16_000)) }
 
 @Suite struct ChunkerTests {
+    @Test func phrasesCoverEverythingAndEndInPauses() {
+        func tone(_ seconds: Double) -> [Float] { (0..<Int(seconds * 16_000)).map { 0.1 * sin(Float($0) * 0.1) } }
+        func quiet(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * 16_000)) }
+        // The 0.5 s word is too short to stand alone, and a 0.1 s gap is no pause.
+        let samples = tone(3) + quiet(0.4) + tone(2) + quiet(0.1) + tone(1) + quiet(0.4) + tone(0.5) + quiet(0.4) + tone(3)
+        let phrases = AudioChunker.phrases(samples)
+        #expect(phrases.first?.lowerBound == 0)
+        #expect(phrases.last?.upperBound == samples.count)
+        #expect(zip(phrases, phrases.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+        #expect(phrases.map { Double($0.lowerBound) / 16_000 }.map { ($0 * 10).rounded() / 10 } == [0, 3.2, 6.7])
+        #expect(AudioChunker.phrases(tone(5)) == [0..<80_000])
+        #expect(AudioChunker.phrases([]) == [0..<0])
+    }
+
     @Test func silenceHasNoSpeechAndNoChunks() {
         #expect(!AudioChunker.hasSpeech(silence(3)))
         #expect(!AudioChunker.hasSpeech([]))

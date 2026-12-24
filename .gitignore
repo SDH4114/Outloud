@@ -18,3 +18,4 @@ DerivedData/
 .claude/settings.local.json
 /Core/.build/
 .swiftpm/
+*.profraw

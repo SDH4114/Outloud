@@ -37,6 +37,19 @@ import Testing
         await #expect(throws: EngineError.noAudio) { try await MediaDecoder.samples(from: url) }
     }
 
+    /// ffmpeg's exit used to be missed now and then, which hung the file queue for good.
+    @Test(.timeLimit(.minutes(1))) func ffmpegNeverHangs() async throws {
+        let url = try make("silent.mkv", "-f lavfi -i testsrc=d=1:s=320x240 -c:v h264_videotoolbox")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await withTaskGroup(of: Void.self) { group in
+            for i in 0..<150 {
+                // Eight at a time.
+                if i >= 8 { await group.next() }
+                group.addTask { await #expect(throws: EngineError.noAudio) { try await MediaDecoder.samples(from: url) } }
+            }
+        }
+    }
+
     @Test func aTextFileIsRefused() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "natter-\(UUID().uuidString).txt")
         try "not a video".write(to: url, atomically: true, encoding: .utf8)

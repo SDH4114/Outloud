@@ -65,6 +65,24 @@ public struct AudioChunker: Sendable {
         return nil
     }
 
+    /// Splits `samples` at its pauses into phrases of at least `minSeconds`, which together cover all of it.
+    public static func phrases(_ samples: [Float], minSeconds: Double = 2, pause: Double = 0.24) -> [Range<Int>] {
+        let levels = levels(samples)
+        let floor = speechThreshold(levels)
+        let need = Int(pause * 50), least = Int(minSeconds * 50)
+        var cuts = [0]
+        var quiet = 0
+        for (i, level) in levels.enumerated() {
+            if level <= floor { quiet += 1; continue }
+            // A pause has just ended: cut in the middle of it.
+            let middle = i - quiet / 2
+            if quiet >= need, middle - cuts.last! >= least, levels.count - middle >= least { cuts.append(middle) }
+            quiet = 0
+        }
+        let ends = cuts.dropFirst().map { $0 * frame } + [samples.count]
+        return zip(cuts, ends).map { $0 * frame..<$1 }
+    }
+
     /// Loudness (RMS) of each 20 ms.
     static func levels(_ samples: [Float]) -> [Float] {
         samples.withUnsafeBufferPointer { p in

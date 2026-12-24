@@ -23,6 +23,21 @@ import Testing
         #expect(logic.state == .idle)
     }
 
+    /// The app resets the logic whenever a recording ends, which the first tap of two also does.
+    @Test func endingTheFirstTapsRecordingKeepsTheDoubleTap() {
+        var logic = PressLogic(needsDoubleTap: true)
+        #expect(logic.press(at: 0) == .start)
+        #expect(logic.release(at: 0.1) == .discard)
+        logic.reset()
+        #expect(logic.press(at: 0.3) == .start)
+        #expect(logic.isHandsFree)
+        #expect(logic.release(at: 0.4) == nil)
+        logic.reset()
+        #expect(!logic.isHandsFree)
+        #expect(logic.press(at: 5) == .start)
+        #expect(logic.release(at: 6) == .finish)
+    }
+
     @Test func aModifierNeedsTwoTaps() {
         var logic = PressLogic(needsDoubleTap: true)
         #expect(logic.press(at: 0) == .start)

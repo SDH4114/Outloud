@@ -43,3 +43,18 @@ public enum ModelStore {
             && names.contains { $0.hasSuffix(".safetensors") }
     }
 }
+
+extension SpeechModel {
+    /// Only models that earned a place in docs/benchmarks.md.
+    public static let all = [
+        SpeechModel(
+            id: "mlx-community/whisper-large-v3-turbo-asr-4bit", name: "Turbo, light",
+            detail: "The fastest, and small in memory", megabytes: 466),
+        SpeechModel(
+            id: "mlx-community/whisper-large-v3-turbo-asr-8bit", name: "Turbo, precise",
+            detail: "Slightly slower, better with less common languages", megabytes: 867),
+    ]
+    public static let standard = all[0]
+
+    public static func named(_ id: String) -> SpeechModel? { all.first { $0.id == id } }
+}

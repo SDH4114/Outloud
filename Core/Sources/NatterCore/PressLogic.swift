@@ -74,6 +74,11 @@ public struct PressLogic: Sendable {
         return .discard
     }
 
-    /// The recording ended some other way.
-    public mutating func reset() { state = .idle }
+    /// The recording ended, perhaps some other way than by the key. A first tap goes on waiting for the second.
+    public mutating func reset() {
+        switch state {
+        case .holding, .handsFree: state = .idle
+        case .idle, .tappedOnce, .releasing: break
+        }
+    }
 }

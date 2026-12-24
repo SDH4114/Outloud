@@ -36,10 +36,10 @@ Windows/Linux, accounts, cloud sync, telemetry, auto-update, App Store sandboxin
 Whisper decoding is our own code on MLX Swift. The existing Swift package detects no language and takes no prompt, and both are needed (goals 2 and 5).
 
 ## How it behaves
-- **Dictation:** hold or tap the shortcut (default Option-Space, configurable). A glass capsule near the bottom of the screen shows the level and the live text. On release the whole recording is decoded once more for the final text, which is pasted; the old clipboard comes back.
-- **Language:** detected from the audio for each utterance. Settings can narrow it to languages the user speaks.
-- **Files:** drop on the window or the menu bar icon, or pick. Progress, then a transcript with timestamps.
-- **Styles and voice editing** need a language model: a local OpenAI-compatible server or the user's key. Off until configured. Everything else works without one.
+- **Dictation:** hold or tap the shortcut (default right ⌘, configurable). A glass capsule near the bottom of the screen shows the level and the live text. Stretches are decoded for good at pauses, so on release only the tail is left; the final text is pasted; the old clipboard comes back.
+- **Language:** detected from the audio for each phrase. Settings can narrow it to languages the user speaks.
+- **Files:** drop on the window or the Dock icon, or pick. Progress, then a transcript with timestamps.
+- **Styles and voice editing** need a language model: Apple's on-device one or an OpenAI-compatible server. Off until configured. Everything else works without one.
 - **History** is kept on disk, searchable, and never trimmed silently.
 
 ## Left to the builder

@@ -51,3 +51,8 @@ struct WhisperTokens {
         return ids.isEmpty ? [] : [startOfPrevious] + ids.prefix(limit)
     }
 }
+
+/// The languages the models know, as ISO codes, the best-known first.
+public enum SpeechLanguages {
+    public static let codes = WhisperTokens.languages
+}
