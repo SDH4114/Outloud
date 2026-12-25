@@ -19,8 +19,8 @@ Windows/Linux, accounts, cloud sync, telemetry, auto-update, App Store sandboxin
 
 ## Anti-goals
 - Audio leaving the Mac. Recognition is always local.
-- Lost words: a failed paste still leaves the text in History.
-- A clobbered clipboard after pasting.
+- Lost words: failed typing still leaves the text in History.
+- A touched clipboard: text is typed, not pasted.
 - Live preview that slows down the final result.
 
 ## Constraints
@@ -36,7 +36,7 @@ Windows/Linux, accounts, cloud sync, telemetry, auto-update, App Store sandboxin
 Whisper decoding is our own code on MLX Swift. The existing Swift package detects no language and takes no prompt, and both are needed (goals 2 and 5).
 
 ## How it behaves
-- **Dictation:** hold or tap the shortcut (default right ⌘, configurable). A glass capsule near the bottom of the screen shows the level and the live text. Stretches are decoded for good at pauses, so on release only the tail is left; the final text is pasted; the old clipboard comes back.
+- **Dictation:** hold or tap the shortcut (default ⌥Space, configurable). A glass capsule near the bottom of the screen shows the level and the live text. Stretches are decoded for good at pauses, so on release only the tail is left; the final text is typed into the front app.
 - **Language:** detected from the audio for each phrase. Settings can narrow it to languages the user speaks.
 - **Files:** drop on the window or the Dock icon, or pick. Progress, then a transcript with timestamps.
 - **Styles and voice editing** need a language model: Apple's on-device one or an OpenAI-compatible server. Off until configured. Everything else works without one.

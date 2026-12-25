@@ -8,7 +8,8 @@ Dictation and transcription for macOS that runs entirely on your Mac. Hold a key
 
 - **Dictation in any app.** The words show up on screen while you talk; the final text is typed when you let go.
 - **Any language Whisper knows**, told from the speech itself, also when you switch between sentences.
-- **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times and export to TXT, SRT and VTT.
+- **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times, export to TXT, SRT and VTT, and lead back to the original file.
+- **Models**: five to choose from, with accuracy, speed and size measured for each.
 - **Voice inbox.** A second shortcut adds a thought to today's note in a folder of your choice, such as an Obsidian vault.
 - **Editing by voice.** Select text, say what to change.
 - **Your words.** Names you add, and names of files and functions from the project you're in, are spelled right.
@@ -37,18 +38,18 @@ On first launch Natter asks for two permissions and downloads the speech model (
 - **Microphone**, to hear you.
 - **Accessibility**, to type the text for you and to notice a lone modifier key.
 
-Without a signing certificate the app is signed ad hoc, and macOS asks for both permissions again after every rebuild. If you have one, set `NATTER_IDENTITY` to its name when building.
+Without a signing certificate the app is signed ad hoc, and macOS may ask for both permissions again after a rebuild. If you have one, set `NATTER_IDENTITY` to its name when building.
 
 ## Use
 
 | | |
 |---|---|
-| Dictate | hold right ⌘, or tap it twice to talk hands-free |
+| Dictate | hold ⌥Space, or tap it twice to talk hands-free |
 | Add to the inbox | right ⌥, once a folder is chosen |
 | Edit selected text | ⌃⌥Space |
 | Cancel | Escape |
 
-Shortcuts, languages, the model and the rest are in Settings.
+Models are in the main window; shortcuts, languages and the rest are in Settings.
 
 ## Development
 

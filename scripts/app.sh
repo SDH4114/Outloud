@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds dist/Natter.app: scripts/app.sh [Release|Debug|Trial]
 # Trial is as fast as Release but can be driven by scripts/trial.sh, like Debug.
-# Signed with $NATTER_IDENTITY, or ad hoc. macOS forgets an ad hoc app's permissions on every rebuild.
+# Signed with $NATTER_IDENTITY, or ad hoc. An ad hoc app is normally known to macOS by its exact bytes, and loses
+# its permissions on every rebuild; the requirement below makes it known by its identifier instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 configuration="${1:-Release}"
@@ -24,7 +25,9 @@ cp "$products/Natter" "$app/Contents/MacOS/"
 cp -R "$products"/*.bundle "$app/Contents/Resources/"
 cp Resources/Info.plist "$app/Contents/"
 cp build/Natter.icns "$app/Contents/Resources/"
-codesign --force --options runtime --entitlements Resources/Natter.entitlements \
+requirement=()
+[[ -n "${NATTER_IDENTITY:-}" ]] || requirement=(-r='designated => identifier "com.amikolabs.natter"')
+codesign --force --options runtime ${requirement[@]+"${requirement[@]}"} --entitlements Resources/Natter.entitlements \
     --sign "${NATTER_IDENTITY:--}" "$app" 2>/dev/null
 codesign --verify --strict "$app"
 echo "$app ($(du -sh "$app" | cut -f1 | tr -d ' '))"

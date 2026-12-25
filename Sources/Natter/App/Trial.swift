@@ -25,7 +25,17 @@
             case "release": app.act(purpose(argument), .finish)
             case "cancel": app.dictation.discard()
             case "file": app.files.add([URL(filePath: argument)])
-            case "download": app.downloadModel()
+            case "download": app.download(app.preferences.model)
+            case "use": app.use(argument)
+            case "delete-model": app.deleteModel(argument)
+            case "type":
+                let view = NSTextView()
+                for pair in Typist.events(typing: argument.replacing("|", with: "\n")) {
+                    // Handed straight to the view: posting keys needs a permission.
+                    if let event = pair.first.flatMap(NSEvent.init(cgEvent:)) { view.interpretKeyEvents([event]) }
+                }
+                print("typed:", view.string.debugDescription, view.string.unicodeScalars.filter { $0.properties.isWhitespace && $0 != " " }.map(\.value))
+                fflush(stdout)
             case "setup": app.preferences.finishedSetup = argument == "done"
             case "place": app.place = RootView.Place(rawValue: argument); app.open = nil
             case "open": app.open = app.history.entries.first?.id

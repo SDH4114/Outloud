@@ -22,11 +22,13 @@ final class AppModel {
             if [preferences.dictate, preferences.inbox, preferences.edit] != [oldValue.dictate, oldValue.inbox, oldValue.edit] {
                 registerShortcuts()
             }
-            if preferences.model != oldValue.model { Task { await findModel() } }
+            if preferences.model != oldValue.model { Task { await warmUp() } }
         }
     }
     private(set) var history: History
-    private(set) var model = ModelState.unknown
+    private var models: [String: ModelState] = [:]
+    /// The model to switch to once it's downloaded.
+    private(set) var wanted: String?
     private(set) var takenShortcuts: Set<ShortcutCenter.Purpose> = []
     private(set) var canType = AXIsProcessTrusted()
     private(set) var canHear = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -39,12 +41,12 @@ final class AppModel {
     private(set) var dictation: Dictation!
     private(set) var files: FileQueue!
     @ObservationIgnored let engine = WhisperEngine()
-    @ObservationIgnored let paster = Paster()
+    @ObservationIgnored let typist = Typist()
     @ObservationIgnored let projectWords = ProjectWords()
     @ObservationIgnored private let shortcuts = ShortcutCenter()
     @ObservationIgnored private var overlay: OverlayPanel?
     @ObservationIgnored private var unload: Task<Void, Never>?
-    @ObservationIgnored private var download: Task<Void, Never>?
+    @ObservationIgnored private var downloads: [String: Task<Void, Never>] = [:]
 
     static let folder: URL = {
         #if TRIAL
@@ -54,6 +56,9 @@ final class AppModel {
     }()
 
     init(preferences: Preferences = .load(), historyURL: URL = AppModel.folder.appending(path: "history.json")) {
+        var preferences = preferences
+        // A model no longer offered.
+        if SpeechModel.named(preferences.model) == nil { preferences.model = SpeechModel.standard.id }
         self.preferences = preferences
         history = History(url: historyURL)
         dictation = Dictation(app: self)
@@ -68,7 +73,7 @@ final class AppModel {
         shortcuts.onEscape = { [weak self] in self?.dictation.discard() }
         registerShortcuts()
         if let project = preferences.project { _ = projectWords.words(for: project) }
-        Task { await findModel() }
+        Task { await findModels() }
         Task { await watchPermissions() }
         #if TRIAL
             Trial.listen(self)
@@ -153,12 +158,15 @@ final class AppModel {
 
     // MARK: - Speech model
 
-    private func findModel() async {
-        let id = preferences.model
-        let found = await ModelStore.local(id)
-        guard id == preferences.model else { return }
-        if case .downloading = model, found == nil { return }
-        model = found.map(ModelState.ready) ?? .missing
+    /// Where the chosen model stands.
+    var model: ModelState { state(of: preferences.model) }
+
+    func state(of id: String) -> ModelState { models[id] ?? .unknown }
+
+    private func findModels() async {
+        for known in SpeechModel.all where state(of: known.id) == .unknown {
+            models[known.id] = await ModelStore.local(known.id).map(ModelState.ready) ?? .missing
+        }
         await warmUp()
     }
 
@@ -168,25 +176,54 @@ final class AppModel {
         if await loadEngine() { engineIsIdle() }
     }
 
-    func downloadModel() {
-        download?.cancel()
-        let id = preferences.model
-        model = .downloading(0)
-        download = Task {
+    /// Switches to a model, downloading it first if need be. The current one works until then.
+    func use(_ id: String) {
+        switch state(of: id) {
+        case .ready:
+            wanted = nil
+            preferences.model = id
+        case .downloading: wanted = id
+        default:
+            wanted = id
+            download(id)
+        }
+    }
+
+    func download(_ id: String) {
+        models[id] = .downloading(0)
+        downloads[id] = Task {
             do {
                 let folder = try await ModelStore.download(id) { [weak self] share in
                     // Reported many times a second; only whole percents show.
-                    let share = (share * 100).rounded(.down) / 100
-                    if self?.preferences.model == id, self?.model != .downloading(share) { self?.model = .downloading(share) }
+                    let share = ModelState.downloading((share * 100).rounded(.down) / 100)
+                    if let self, case .downloading = state(of: id), models[id] != share { models[id] = share }
                 }
+                try Task.checkCancellation()
+                models[id] = .ready(folder)
                 if preferences.model == id {
-                    model = .ready(folder)
                     await warmUp()
+                } else if wanted == id {
+                    use(id)
                 }
-            } catch is CancellationError {
             } catch {
-                if preferences.model == id { model = .failed(error.localizedDescription) }
+                models[id] = Task.isCancelled ? .missing : .failed(error.localizedDescription)
             }
+        }
+    }
+
+    func cancelDownload(_ id: String) {
+        downloads[id]?.cancel()
+        models[id] = .missing
+        if wanted == id { wanted = nil }
+    }
+
+    func deleteModel(_ id: String) {
+        guard id != preferences.model else { return }
+        do {
+            try ModelStore.delete(id)
+            models[id] = .missing
+        } catch {
+            alert = "The model couldn’t be deleted: \(error.localizedDescription)"
         }
     }
 
@@ -201,7 +238,7 @@ final class AppModel {
             if !wasLoaded { Log.timing.info("Model loaded in \((ContinuousClock.now - start).description, privacy: .public)") }
             return true
         } catch {
-            model = .failed(error.localizedDescription)
+            models[preferences.model] = .failed(error.localizedDescription)
             return false
         }
     }
@@ -241,6 +278,9 @@ final class AppModel {
     }
 
     func askForAccessibility() {
+        #if TRIAL
+            if Trial.name != nil { return }
+        #endif
         let prompt = "AXTrustedCheckOptionPrompt" as CFString
         if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) { openSettings("Privacy_Accessibility") }
     }

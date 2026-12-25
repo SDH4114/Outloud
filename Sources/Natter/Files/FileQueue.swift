@@ -77,7 +77,7 @@ final class FileQueue {
                 }
             })
         app.record(HistoryEntry(
-            kind: .file, transcript: transcript, source: job.name, duration: Double(samples.count) / 16_000))
+            kind: .file, transcript: transcript, source: job.name, bookmark: try? job.url.bookmarkData(), duration: Double(samples.count) / 16_000))
     }
 
     private func update(_ id: UUID, _ change: (inout Job) -> Void) {

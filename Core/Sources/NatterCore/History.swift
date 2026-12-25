@@ -11,12 +11,14 @@ public struct HistoryEntry: Codable, Sendable, Hashable, Identifiable {
     public var output: String?
     /// The app it was typed into, or the file it came from.
     public var source: String?
+    /// Finds the original file again, even renamed or moved.
+    public var bookmark: Data?
     /// Length of the audio, in seconds.
     public var duration: Double
 
     public init(
         id: UUID = UUID(), date: Date = .now, kind: Kind, transcript: Transcript, output: String? = nil,
-        source: String? = nil, duration: Double
+        source: String? = nil, bookmark: Data? = nil, duration: Double
     ) {
         self.id = id
         self.date = date
@@ -24,10 +26,21 @@ public struct HistoryEntry: Codable, Sendable, Hashable, Identifiable {
         self.transcript = transcript
         self.output = output
         self.source = source
+        self.bookmark = bookmark
         self.duration = duration
     }
 
     public var text: String { output ?? transcript.text }
+
+    /// Where the original file is now; `nil` if it's gone.
+    public var file: URL? {
+        guard let bookmark else { return nil }
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &isStale),
+            FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+        else { return nil }
+        return url
+    }
 }
 
 /// Everything transcribed, newest first, kept in one JSON file.

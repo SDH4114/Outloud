@@ -30,6 +30,22 @@ All 36 clips, any language allowed, before the language check. Rows were run at 
 
 Turbo fp16 and large-v3 gain nothing over turbo 8-bit, so the app doesn't offer them.
 
+### The figures in the app
+
+All 36 clips again on 25 December, any language allowed, **with** the language check, in three runs one after another. These are what the Models page shows, except the last two rows, which aren't offered.
+
+| Model | Size | Median | Speed | WER en | WER ru | WER az |
+|---|---|---|---|---|---|---|
+| turbo 4-bit (default) | 466 MB | 784 ms | 11.4 | 5.5% | 4.2% | 30.4% |
+| turbo 8-bit | 867 MB | 832 ms | 10.9 | 6.0% | 4.2% | 25.2% |
+| small 8-bit | 261 MB | 260 ms | 31.5 | 7.8% | 13.4% | 67.0% |
+| base 8-bit | 80 MB | 108 ms | 75.9 | 9.7% | 25.9% | 87.0% |
+| tiny 8-bit | 43 MB | 73 ms | 93.9 | 13.8% | 32.9% | 105.2% |
+| medium 4-bit | 438 MB | 673 ms | 13.3 | 6.5% | 7.9% | 47.0% |
+| large-v3 8-bit | 1264 MB | 1249 ms | 7.0 | 5.1% | 5.1% | 24.8% |
+
+Medium is hardly faster than turbo and makes more mistakes; large-v3 is slower and no more accurate.
+
 ## Live text
 
 Encoding only as much of the window as there is audio: median 270 ms against about 600 ms. Less accurate (ru 6.0%, en 10.1%), so it is used only for text shown while talking.

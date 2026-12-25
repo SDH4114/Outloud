@@ -211,6 +211,10 @@ private struct EntryRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(details).font(.caption).foregroundStyle(.secondary)
             }
+            if entry.bookmark != nil {
+                Button("Show in Finder", systemImage: "folder", action: showOriginal)
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Show in Finder")
+            }
             Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
                 .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
                 .opacity(isHovered || copied ? 1 : 0)
@@ -226,6 +230,7 @@ private struct EntryRow: View {
         .contextMenu {
             Button("Copy", action: copy)
             Button("Open", action: open)
+            if entry.kind == .file { OriginalFileButtons(entry: entry) }
             Divider()
             Button("Delete", role: .destructive) { app.delete([entry.id]) }
         }
@@ -240,8 +245,16 @@ private struct EntryRow: View {
         return parts.joined(separator: "  ·  ")
     }
 
+    private func showOriginal() {
+        if let file = entry.file {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } else {
+            app.alert = "“\(entry.source ?? "The original")” can’t be found. It may have been deleted, or its disk isn’t connected."
+        }
+    }
+
     private func copy() {
-        app.paster.copy(entry.text)
+        app.typist.copy(entry.text)
         copied = true
         Task {
             try? await Task.sleep(for: .seconds(1.2))
@@ -289,5 +302,20 @@ private struct JobList: View {
         case .transcribing(let share): share.formatted(.percent.precision(.fractionLength(0)))
         case .failed: "Couldn’t transcribe"
         }
+    }
+}
+
+/// Ways back to the video or audio a transcript came from.
+struct OriginalFileButtons: View {
+    let entry: HistoryEntry
+
+    var body: some View {
+        let file = entry.file
+        Group {
+            Button("Show in Finder", systemImage: "folder") { file.map { NSWorkspace.shared.activateFileViewerSelecting([$0]) } }
+            Button("Play Original", systemImage: "play") { file.map { _ = NSWorkspace.shared.open($0) } }
+        }
+        .disabled(file == nil)
+        .help(file == nil ? "The original file can’t be found" : "")
     }
 }

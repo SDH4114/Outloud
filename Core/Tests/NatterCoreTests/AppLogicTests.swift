@@ -125,3 +125,34 @@ import Testing
         #expect(Instructions.edit("", request: "a haiku").user == "a haiku")
     }
 }
+
+@Suite struct KeystrokeTests {
+    @Test func typesEverythingInSmallPieces() {
+        let text = String(repeating: "Привет, dünya 👩‍👩‍👧‍👦! ", count: 6)
+        let pieces = Keystroke.typing(text).map { if case .text(let t) = $0 { t } else { "\n" } }
+        #expect(pieces.joined() == text)
+        #expect(pieces.allSatisfy { $0.utf16.count <= 20 })
+    }
+
+    @Test func lineBreaksAreKeysOfTheirOwn() {
+        #expect(Keystroke.typing("a\r\nb\n\nc") == [.text("a"), .lineBreak, .text("b"), .lineBreak, .lineBreak, .text("c")])
+        #expect(Keystroke.typing("").isEmpty)
+    }
+}
+
+@Suite struct OriginalFileTests {
+    @Test func theOriginalIsFoundAfterARename() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "natter-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let old = folder.appending(path: "Лекция 1.mp4"), new = folder.appending(path: "Lecture.mp4")
+        try Data("video".utf8).write(to: old)
+        let entry = HistoryEntry(kind: .file, transcript: Transcript(), bookmark: try old.bookmarkData(), duration: 1)
+        #expect(entry.file?.lastPathComponent == "Лекция 1.mp4")
+        try FileManager.default.moveItem(at: old, to: new)
+        #expect(entry.file?.lastPathComponent == "Lecture.mp4")
+        try FileManager.default.removeItem(at: new)
+        #expect(entry.file == nil)
+        #expect(HistoryEntry(kind: .file, transcript: Transcript(), duration: 1).file == nil)
+    }
+}

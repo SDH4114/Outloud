@@ -130,24 +130,19 @@ private struct ShortcutField: View {
 
 private struct SpeechSettings: View {
     @Bindable var app: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
             Section("Model") {
-                ForEach(SpeechModel.all) { model in
-                    HStack {
-                        Image(systemName: app.preferences.model == model.id ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(app.preferences.model == model.id ? AnyShapeStyle(Color.voice) : AnyShapeStyle(.secondary))
-                        VStack(alignment: .leading) {
-                            Text(model.name)
-                            Text(model.detail).font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(Int64(model.megabytes * 1_000_000), format: .byteCount(style: .file)).foregroundStyle(.secondary)
+                LabeledContent {
+                    Button("Change…") {
+                        app.place = .models
+                        openWindow(id: "main")
                     }
-                    .contentShape(.rect)
-                    .onTapGesture { app.preferences.model = model.id }
-                    .accessibilityAddTraits(.isButton)
+                } label: {
+                    Text(SpeechModel.named(app.preferences.model)?.name ?? "")
+                    Text(SpeechModel.named(app.preferences.model)?.detail ?? "")
                 }
                 ModelStatus(app: app)
             }
@@ -201,7 +196,7 @@ struct ModelStatus: View {
         switch app.model {
         case .unknown: ProgressView().controlSize(.small)
         case .ready: Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .missing: Button("Download", action: app.downloadModel).buttonStyle(.borderedProminent).tint(.voice)
+        case .missing: Button("Download", action: { app.download(app.preferences.model) }).buttonStyle(.borderedProminent).tint(.voice)
         case .downloading(let share):
             HStack {
                 ProgressView(value: share).tint(.voice)
@@ -210,7 +205,7 @@ struct ModelStatus: View {
         case .failed(let reason):
             VStack(alignment: .leading) {
                 Text(reason).foregroundStyle(.red)
-                Button("Try again", action: app.downloadModel)
+                Button("Try again", action: { app.download(app.preferences.model) })
             }
         }
     }

@@ -221,6 +221,8 @@ final class ShortcutCenter {
         if id == Self.escapeID {
             if pressed { onEscape?() }
         } else if let purpose = Purpose(rawValue: id) {
+            // Right ⌥ held for ⌥Space isn't the lone right ⌥. The monitors never see the Space.
+            if pressed { for other in modifiers.keys { send(other, logic[other]?.interrupt()) } }
             send(purpose, pressed ? logic[purpose]?.press(at: now) : logic[purpose]?.release(at: now))
         }
     }

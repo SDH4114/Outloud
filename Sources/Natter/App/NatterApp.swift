@@ -21,7 +21,7 @@ struct NatterApp: App {
             Button(delegate.app.dictation.phase == .listening ? "Finish Dictation" : "Start Dictation") {
                 delegate.app.toggleDictation()
             }
-            Button("Copy Last Text") { delegate.app.history.entries.first.map { delegate.app.paster.copy($0.text) } }
+            Button("Copy Last Text") { delegate.app.history.entries.first.map { delegate.app.typist.copy($0.text) } }
                 .disabled(delegate.app.history.entries.isEmpty)
             Button("Transcribe a File…", action: pick)
             Divider()

@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RootView: View {
-    enum Place: String { case all, dictations, files, inbox, words, styles }
+    enum Place: String { case all, dictations, files, inbox, words, styles, models }
 
     @Bindable var app: AppModel
     @State private var isTargeted = false
@@ -35,6 +35,7 @@ struct RootView: View {
                 Section("How it’s written") {
                     Label("Words", systemImage: "character.book.closed").tag(Place.words)
                     Label("Styles", systemImage: "paintbrush.pointed").tag(Place.styles)
+                    Label("Models", systemImage: "shippingbox").tag(Place.models)
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
@@ -67,6 +68,7 @@ struct RootView: View {
                 LibraryView(app: app, place: app.place ?? .all) { picksFiles = true }.id(app.place)
             case .words: WordsView(app: app)
             case .styles: StylesView(app: app)
+            case .models: ModelsView(app: app)
             }
         }
     }

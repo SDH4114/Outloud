@@ -215,7 +215,7 @@ final class Dictation {
             }
         }
         record(.dictation, heard, text, front.name, duration)
-        if !app.paster.paste(text) { problem = "Copied. Allow Accessibility to type it for you." }
+        if !(await app.typist.type(text)) { problem = cannotType() }
         end(problem)
     }
 
@@ -228,10 +228,15 @@ final class Dictation {
 
     private func edit(_ request: String, _ heard: Transcript, _ duration: Double) async throws {
         var selection = front.selection ?? ""
-        if selection.isEmpty { selection = await app.paster.copySelection() }
+        if selection.isEmpty { selection = await app.typist.copySelection() }
         let text = try await Assistant(app.preferences).answer(Instructions.edit(selection, request: request))
         record(.edit, heard, text, front.name, duration)
-        end(app.paster.paste(text) ? nil : "Copied. Allow Accessibility to type it for you.")
+        end(await app.typist.type(text) ? nil : cannotType())
+    }
+
+    private func cannotType() -> String {
+        app.askForAccessibility()
+        return "Kept in History. Allow Accessibility so Natter can type"
     }
 
     private func record(

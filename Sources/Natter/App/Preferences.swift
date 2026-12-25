@@ -9,7 +9,7 @@ struct Preferences: Codable, Equatable {
     var model = SpeechModel.standard.id
     /// Languages to expect; empty means any.
     var languages: [String] = []
-    var dictate: Shortcut? = .modifier(.rightCommand)
+    var dictate: Shortcut? = Preferences.optionSpace
     var inbox: Shortcut? = .modifier(.rightOption)
     var edit: Shortcut? = .keys(code: 49, modifiers: [.control, .option])  // ⌃⌥Space
     var removesHesitations = true
@@ -27,6 +27,8 @@ struct Preferences: Codable, Equatable {
     var serverModel = ""
     var finishedSetup = false
 
+    private static let optionSpace = Shortcut.keys(code: 49, modifiers: .option)
+
     init() {}
 
     /// Settings added later, or that no longer read, fall back to their defaults one by one.
@@ -41,6 +43,8 @@ struct Preferences: Codable, Equatable {
         read(.model, into: &model)
         read(.languages, into: &languages)
         read(.dictate, into: &dictate)
+        // Right ⌘ was the default before settings had a version.
+        if !c.contains(.version), dictate == .modifier(.rightCommand) { dictate = Self.optionSpace }
         read(.inbox, into: &inbox)
         read(.edit, into: &edit)
         read(.removesHesitations, into: &removesHesitations)
@@ -61,6 +65,7 @@ struct Preferences: Codable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(model, forKey: .model)
         try c.encode(languages, forKey: .languages)
+        try c.encode(1, forKey: .version)
         // Written even when empty: "no shortcut" is a choice, not a missing setting.
         try c.encode(dictate, forKey: .dictate)
         try c.encode(inbox, forKey: .inbox)
@@ -80,7 +85,7 @@ struct Preferences: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case model, languages, dictate, inbox, edit, removesHesitations, playsSounds, snippets, words
+        case version, model, languages, dictate, inbox, edit, removesHesitations, playsSounds, snippets, words
         case usesProjectWords, project, inboxFolder, styles, assistant, serverURL, serverModel, finishedSetup
     }
 

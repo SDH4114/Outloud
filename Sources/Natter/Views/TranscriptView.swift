@@ -53,6 +53,7 @@ struct TranscriptView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) { Button("Back", systemImage: "chevron.left", action: close) }
             if entry.kind == .file {
+                ToolbarItemGroup { OriginalFileButtons(entry: entry) }
                 ToolbarItem { Toggle("Times", systemImage: "clock", isOn: $showsTimes) }
             }
             ToolbarItem {
@@ -87,7 +88,7 @@ struct TranscriptView: View {
     }
 
     private func copy() {
-        app.paster.copy(plain)
+        app.typist.copy(plain)
         copied = true
         Task {
             try? await Task.sleep(for: .seconds(1.2))
