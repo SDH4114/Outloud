@@ -3,11 +3,11 @@ import PackageDescription
 
 // Apart from the app so that its tests build without MLX, in seconds: `swift test --package-path Core`.
 let package = Package(
-    name: "NatterCore",
+    name: "SpeechCore",
     platforms: [.macOS(.v26)],
-    products: [.library(name: "NatterCore", targets: ["NatterCore"])],
+    products: [.library(name: "SpeechCore", targets: ["SpeechCore"])],
     targets: [
-        .target(name: "NatterCore"),
-        .testTarget(name: "NatterCoreTests", dependencies: ["NatterCore"]),
+        .target(name: "SpeechCore"),
+        .testTarget(name: "SpeechCoreTests", dependencies: ["SpeechCore"]),
     ]
 )

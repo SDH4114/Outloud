@@ -1,4 +1,4 @@
-# Natter
+# Talky
 
 ## Purpose
 On-device dictation and transcription for one person's Mac. Speed is the reason it exists.
@@ -13,10 +13,10 @@ Prototype, 0.1.0. Checked by driving the app with recorded speech (`scripts/tria
 Swift 6, SwiftUI + AppKit, macOS 26+, Apple silicon. MLX Swift, swift-transformers (tokenizer), swift-huggingface (downloads). AVFoundation, ffmpeg as an optional fallback.
 
 ## Structure
-- `Core/`: package `NatterCore`, pure logic without MLX or UI, with fast tests.
-- `Sources/NatterEngine/`: Whisper on MLX (`Whisper/`), `WhisperEngine`, `MediaDecoder`, `ModelStore`.
-- `Sources/Natter/`: the app. `App/` (`AppModel` ties it together, `Trial` drives it in tests), `Dictation/`, `Files/`, `System/` (shortcuts, recorder, typing, assistant), `Views/`.
-- `Sources/natter-cli/`: transcribe and benchmark from the terminal.
+- `Core/`: package `SpeechCore`, pure logic without MLX or UI, with fast tests.
+- `Sources/SpeechEngine/`: Whisper on MLX (`Whisper/`), `WhisperEngine`, `MediaDecoder`, `ModelStore`.
+- `Sources/Talky/`: the app. `App/` (`AppModel` ties it together, `Trial` drives it in tests), `Dictation/`, `Files/`, `System/` (shortcuts, recorder, typing, assistant), `Views/`.
+- `Sources/talky-cli/`: transcribe and benchmark from the terminal.
 - `scripts/`, `Resources/` (Info.plist, entitlements), `docs/` (benchmarks, design, plan).
 - `hand/`: a third-party app kept locally for reference. Git-ignored; copy no code from it and don't name it in the app.
 
@@ -27,11 +27,11 @@ Files go through `FileQueue`, which waits between batches while someone dictates
 
 ## Commands
 - `swift test --package-path Core`: logic tests.
-- `xcodebuild test -scheme Natter-Package -destination 'platform=macOS,arch=arm64' -derivedDataPath build -skipMacroValidation -only-testing:NatterEngineTests`: engine and media tests.
-- `scripts/build.sh <Natter|natter-cli> [Release|Debug]`: one product.
-- `scripts/app.sh [Release|Debug|Trial]`: `dist/Natter.app`.
+- `xcodebuild test -scheme Talky-Package -destination 'platform=macOS,arch=arm64' -derivedDataPath build -skipMacroValidation -only-testing:SpeechEngineTests`: engine and media tests.
+- `scripts/build.sh <Talky|talky-cli> [Release|Debug]`: one product.
+- `scripts/app.sh [Release|Debug|Trial]`: `dist/Talky.app`.
 - `scripts/trial.sh start speech.wav`, then `press`, `release`, `file <path>`, `place files`, `shot <folder>`, `quit`: drives a Debug or Trial build on throwaway data and its own clipboard. Commands are in `App/Trial.swift`.
-- `/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.amikolabs.natter"'`: timings.
+- `/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.amikolabs.talky"'`: timings.
 
 ## Conventions
 - Logic that can be tested without a GPU or UI goes in `Core`.
@@ -49,6 +49,6 @@ Files go through `FileQueue`, which waits between batches while someone dictates
 - `swift build` can't compile MLX's shaders; use the scripts.
 - Ad hoc signing: `app.sh` sets the requirement to the bundle identifier so that permissions should outlive a rebuild (not verified).
 - The first model load after a build takes seconds (shader compilation), so the model is warmed at launch.
-- Don't replace `dist/Natter.app` while it runs.
+- Don't replace `dist/Talky.app` while it runs.
 - Speech levels are judged relative to the recording. Absolute thresholds dropped quiet voices.
 - Time comparisons need alternating runs: Low Power Mode and other apps change the GPU's speed twofold.

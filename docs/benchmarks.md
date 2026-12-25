@@ -11,9 +11,9 @@ Six clips (70 s), three rounds, taking turns. The other app is the Whisper dicta
 | | Speed, times real time |
 |---|---|
 | Other app, large-v3 Q8 | 7.2–7.6 |
-| Natter, large-v3 8-bit | 10.1–10.5 |
-| Natter, turbo 8-bit | 17.9–18.0 |
-| Natter, turbo 4-bit | 19.1–19.7 |
+| Talky, large-v3 8-bit | 10.1–10.5 |
+| Talky, turbo 8-bit | 17.9–18.0 |
+| Talky, turbo 4-bit | 19.1–19.7 |
 
 The same model is about 1.4 times faster on MLX; with turbo 4-bit it is about 2.6 times. Measured before the language check below was added.
 
@@ -70,4 +70,4 @@ On the first 1.5 s of a clip the language is wrong in 13 of 36 cases. Favouring 
 
 ## Run it
 
-`natter-cli bench <refs.json> <model>...`, where refs.json lists `{file, lang, text, secs}` with 16-bit mono 16 kHz WAV files beside it.
+`talky-cli bench <refs.json> <model>...`, where refs.json lists `{file, lang, text, secs}` with 16-bit mono 16 kHz WAV files beside it.

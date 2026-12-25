@@ -1,4 +1,4 @@
-# Natter
+# Talky
 
 Dictation and transcription for macOS that runs entirely on your Mac. Hold a key, talk, and the text appears in the app you're in. Drop in a video or audio file and get its transcript.
 
@@ -28,17 +28,17 @@ Editing by voice and styles need a language model: Apple's on-device one, or any
 ## Build and install
 
 ```sh
-scripts/app.sh                      # builds dist/Natter.app
-cp -R dist/Natter.app /Applications/
-open /Applications/Natter.app
+scripts/app.sh                      # builds dist/Talky.app
+cp -R dist/Talky.app /Applications/
+open /Applications/Talky.app
 ```
 
-On first launch Natter asks for two permissions and downloads the speech model (466 MB):
+On first launch Talky asks for two permissions and downloads the speech model (466 MB):
 
 - **Microphone**, to hear you.
 - **Accessibility**, to type the text for you and to notice a lone modifier key.
 
-Without a signing certificate the app is signed ad hoc, and macOS may ask for both permissions again after a rebuild. If you have one, set `NATTER_IDENTITY` to its name when building.
+Without a signing certificate the app is signed ad hoc, and macOS may ask for both permissions again after a rebuild. If you have one, set `TALKY_IDENTITY` to its name when building.
 
 ## Use
 
@@ -55,7 +55,7 @@ Models are in the main window; shortcuts, languages and the rest are in Settings
 
 ```sh
 swift test --package-path Core      # logic, in seconds
-scripts/build.sh natter-cli         # command-line tool for transcribing and benchmarks
+scripts/build.sh talky-cli         # command-line tool for transcribing and benchmarks
 ```
 
 How the code is laid out, how to test the engine and how to try the app without a microphone: [AGENTS.md](AGENTS.md). Speed and accuracy: [docs/benchmarks.md](docs/benchmarks.md).

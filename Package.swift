@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "Natter",
+    name: "Talky",
     platforms: [.macOS(.v26)],
     products: [
-        .executable(name: "Natter", targets: ["Natter"]),
-        .executable(name: "natter-cli", targets: ["natter-cli"]),
+        .executable(name: "Talky", targets: ["Talky"]),
+        .executable(name: "talky-cli", targets: ["talky-cli"]),
     ],
     dependencies: [
         // Pure logic: no MLX, no UI.
@@ -18,9 +18,9 @@ let package = Package(
     targets: [
         // Whisper on MLX, media decoding, model downloads.
         .target(
-            name: "NatterEngine",
+            name: "SpeechEngine",
             dependencies: [
-                .product(name: "NatterCore", package: "Core"),
+                .product(name: "SpeechCore", package: "Core"),
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXNN", package: "mlx-swift"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
@@ -28,13 +28,13 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "Natter",
-            dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"],
+            name: "Talky",
+            dependencies: [.product(name: "SpeechCore", package: "Core"), "SpeechEngine"],
             // TRIAL lets scripts/trial.sh drive the app. Release has it only when asked: scripts/app.sh Trial.
             swiftSettings: [.defaultIsolation(MainActor.self), .define("TRIAL", .when(configuration: .debug))]
-                + (Context.environment["NATTER_TRIAL_BUILD"] == nil ? [] : [.define("TRIAL")])
+                + (Context.environment["TALKY_TRIAL_BUILD"] == nil ? [] : [.define("TRIAL")])
         ),
-        .executableTarget(name: "natter-cli", dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"]),
-        .testTarget(name: "NatterEngineTests", dependencies: [.product(name: "NatterCore", package: "Core"), "NatterEngine"]),
+        .executableTarget(name: "talky-cli", dependencies: [.product(name: "SpeechCore", package: "Core"), "SpeechEngine"]),
+        .testTarget(name: "SpeechEngineTests", dependencies: [.product(name: "SpeechCore", package: "Core"), "SpeechEngine"]),
     ]
 )
