@@ -18,7 +18,7 @@ struct TranscriptView: View {
     }
 
     private var title: String {
-        entry.kind == .file ? entry.source ?? "File" : entry.date.formatted(date: .long, time: .shortened)
+        entry.kind == .file ? entry.source ?? String(localized: "File") : entry.date.formatted(date: .long, time: .shortened)
     }
 
     var body: some View {
@@ -53,7 +53,7 @@ struct TranscriptView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) { Button("Back", systemImage: "chevron.left", action: close) }
             if entry.kind == .file {
-                ToolbarItemGroup { OriginalFileButtons(entry: entry) }
+                if entry.bookmark != nil { ToolbarItemGroup { OriginalFileButtons(app: app, entry: entry) } }
                 ToolbarItem { Toggle("Times", systemImage: "clock", isOn: $showsTimes) }
             }
             ToolbarItem {
@@ -82,8 +82,8 @@ struct TranscriptView: View {
     private var details: String {
         let words = entry.text.split(whereSeparator: \.isWhitespace).count
         return [
-            SubtitleWriter.clock(entry.duration), entry.transcript.language.map(languageName),
-            "\(words.formatted()) words",
+            SubtitleWriter.clock(entry.duration), entry.transcript.language.map { languageName($0) },
+            String(localized: "\(words.formatted()) words"),
         ].compactMap { $0 }.joined(separator: "  ·  ")
     }
 
@@ -98,13 +98,13 @@ struct TranscriptView: View {
 
     private func export(_ format: ExportFormat) {
         let panel = NSSavePanel()
-        let name = entry.kind == .file ? (title as NSString).deletingPathExtension : "Dictation"
+        let name = entry.kind == .file ? (title as NSString).deletingPathExtension : String(localized: "Dictation")
         panel.nameFieldStringValue = name + "." + (format == .timestamped ? "txt" : format.rawValue)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try SubtitleWriter.render(entry.transcript, as: format).write(to: url, atomically: true, encoding: .utf8)
         } catch {
-            app.alert = "The file couldn’t be saved: \(error.localizedDescription)"
+            app.alert = String(localized: "The file couldn’t be saved: \(error.localizedDescription)")
         }
     }
 }

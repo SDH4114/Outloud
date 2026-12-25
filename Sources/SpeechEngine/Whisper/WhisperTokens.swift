@@ -23,14 +23,24 @@ struct WhisperTokens {
     var firstTimestamp: Int { start + languageCount + 7 }
 
     init(directory: URL, vocabulary: Int) async throws {
-        let count = vocabulary - 51766
-        guard count == 99 || count == 100 else { throw EngineError.unsupportedModel(directory.lastPathComponent) }
+        guard let count = Self.languageCount(vocabulary: vocabulary) else {
+            throw EngineError.unsupportedModel(directory.lastPathComponent)
+        }
         languageCount = count
-        text = try await AutoTokenizer.from(modelFolder: directory)
+        guard let folder = await ModelStore.tokenizer(for: directory, vocabulary: vocabulary) else {
+            throw EngineError.modelIncomplete(directory.lastPathComponent)
+        }
+        text = try await AutoTokenizer.from(modelFolder: folder)
         struct Generation: Decodable { let suppress_tokens: [Int]? }
         let generation = (try? Data(contentsOf: directory.appending(path: "generation_config.json")))
             .flatMap { try? JSONDecoder().decode(Generation.self, from: $0) }
         suppressed = (generation?.suppress_tokens ?? []).filter { $0 >= 0 && $0 < vocabulary }
+    }
+
+    /// `nil` for models of another kind, English-only ones included.
+    static func languageCount(vocabulary: Int) -> Int? {
+        let count = vocabulary - 51766
+        return count == 99 || count == 100 ? count : nil
     }
 
     func token(forLanguage code: String) -> Int? {

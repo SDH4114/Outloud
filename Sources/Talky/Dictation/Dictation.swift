@@ -35,6 +35,7 @@ final class Dictation {
     /// Stretches already decoded for good, and how many samples they cover.
     @ObservationIgnored private var done: [Transcript] = []
     @ObservationIgnored private var doneSamples = 0
+    @ObservationIgnored private let hush = Hush()
     @ObservationIgnored private var quietest = Recorder.silence
     @ObservationIgnored private var loudest = Recorder.silence
 
@@ -57,13 +58,13 @@ final class Dictation {
         isHandsFree = false
         isSettled = false
         do {
-            try recorder.start()
+            try recorder.start(app.preferences.microphone)
         } catch {
             return notify(error.localizedDescription)
         }
         phase = .listening
         app.engineIsNeeded()
-        options = DecodeOptions(languages: app.preferences.languages, expected: app.recentLanguage, prompt: vocabulary())
+        options = DecodeOptions(languages: app.preferences.languages, familiar: app.familiarLanguages, prompt: vocabulary())
         meter = Task { [weak self] in
             while !Task.isCancelled {
                 self?.sampleLevel()
@@ -83,6 +84,8 @@ final class Dictation {
         work = Task {
             let samples = await recorder.finish()
             meter?.cancel()
+            hush.end()
+            Cue.play("Pop", app.preferences)
             previewing?.cancel()
             await previewing?.value
             await deliver(samples)
@@ -95,6 +98,7 @@ final class Dictation {
         meter?.cancel()
         recorder.stop()
         phase = .idle
+        hush.end()
         app.dictationEnded()
     }
 
@@ -106,19 +110,25 @@ final class Dictation {
         try? await Task.sleep(for: Self.settling)
         guard !Task.isCancelled else { return }
         isSettled = true
-        app.playStart()
+        Cue.play("Tink", app.preferences)
+        if app.preferences.mutesWhileRecording {
+            // Not before the sound that says we're listening is over.
+            if app.preferences.playsSounds { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled else { return }
+            hush.begin()
+        }
         guard await app.loadEngine() else { return }
         var quick = options
         quick.shortWindow = true
         var seen = 0
         while !Task.isCancelled {
-            let samples = recorder.samples
-            guard samples.count - seen > 4_800 else {
+            let count = recorder.count
+            guard count - seen > 4_800 else {
                 try? await Task.sleep(for: .milliseconds(40))
                 continue
             }
-            seen = samples.count
-            let pending = Array(samples[doneSamples...])
+            seen = count
+            let pending = recorder.samples(from: doneSamples)
             // A shorter beginning is often taken for another language.
             if done.isEmpty, pending.count < Self.firstGuess { continue }
             do {
@@ -127,10 +137,8 @@ final class Dictation {
                     try Task.checkCancellation()
                     done.append(stretch)
                     doneSamples += cut
-                    options.expected = stretch.language ?? options.expected
-                    quick.expected = options.expected
                     live.commit(stretch.text)
-                } else {
+                } else if app.preferences.overlay == .live {
                     let guess = try await app.engine.transcribe(pending, options: quick)
                     try Task.checkCancellation()
                     if !TextCleanup.isInvention(guess.text) { live.update(guess.text) }
@@ -180,9 +188,9 @@ final class Dictation {
             try Task.checkCancellation()
             Log.timing.info("Text ready \((ContinuousClock.now - released).description, privacy: .public) after \(samples.count / 16_000) s of speech, \(rest.count / 16_000) s of it left to decode")
 
-            var heard = Transcript(segments: parts.flatMap(\.segments), language: parts.last?.language)
+            var heard = Transcript(segments: parts.flatMap(\.segments), language: Self.mainLanguage(parts))
             if TextCleanup.isInvention(heard.text) { heard.segments = [] }
-            guard !heard.text.isEmpty else { return notify("Didn’t catch that") }
+            guard !heard.text.isEmpty else { return notify(String(localized: "Didn’t catch that")) }
 
             var text = heard.text
             if app.preferences.removesHesitations { text = TextCleanup.removeHesitations(text) }
@@ -200,28 +208,45 @@ final class Dictation {
         }
     }
 
+    /// The language most of the text is in.
+    private static func mainLanguage(_ parts: [Transcript]) -> String? {
+        var letters: [String: Int] = [:]
+        for part in parts { if let language = part.language { letters[language, default: 0] += part.text.count } }
+        return letters.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
+    }
+
     private func type(_ plain: String, _ heard: Transcript, _ duration: Double) async throws {
         var text = plain
         var problem: String?
         let assistant = Assistant(app.preferences)
+        if let target = app.preferences.translateTo {
+            do {
+                text = try await Translator.translate(text, from: heard.language, to: target, with: assistant)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
         if assistant.isOn, let style = app.preferences.styles.first(where: { $0.bundleID == front.bundleID }) {
             do {
-                text = try await assistant.answer(Instructions.restyle(plain, style: style.instructions))
+                text = try await assistant.answer(Instructions.restyle(text, style: style.instructions))
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 // The words matter more than their polish.
-                problem = "Typed without the style: \(error.localizedDescription)"
+                problem = String(localized: "Typed without the style: \(error.localizedDescription)")
             }
         }
         record(.dictation, heard, text, front.name, duration)
-        if !(await app.typist.type(text)) { problem = cannotType() }
+        try Task.checkCancellation()
+        if !(await app.typist.deliver(text, app.preferences)) { problem = cannotType() }
         end(problem)
     }
 
     private func file(_ text: String, _ heard: Transcript, _ duration: Double) throws {
         record(.inbox, heard, text, "Inbox", duration)
-        guard let folder = app.preferences.inboxFolder else { return notify("Choose a folder for the inbox in Settings") }
+        guard let folder = app.preferences.inboxFolder else { return notify(String(localized: "Choose a folder for the inbox in Settings")) }
         try Inbox.append(text, to: folder)
         end(nil)
     }
@@ -231,12 +256,12 @@ final class Dictation {
         if selection.isEmpty { selection = await app.typist.copySelection() }
         let text = try await Assistant(app.preferences).answer(Instructions.edit(selection, request: request))
         record(.edit, heard, text, front.name, duration)
-        end(await app.typist.type(text) ? nil : cannotType())
+        end(await app.typist.deliver(text, app.preferences) ? nil : cannotType())
     }
 
     private func cannotType() -> String {
         app.askForAccessibility()
-        return "Kept in History. Allow Accessibility so Talky can type"
+        return String(localized: "Kept in History. Allow Accessibility so Talky can type")
     }
 
     private func record(

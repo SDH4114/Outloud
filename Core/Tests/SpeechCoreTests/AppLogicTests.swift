@@ -156,3 +156,48 @@ import Testing
         #expect(HistoryEntry(kind: .file, transcript: Transcript(), duration: 1).file == nil)
     }
 }
+
+@Suite struct PressModeTests {
+    @Test func holdOnlyRecordsWhileHeld() {
+        var logic = PressLogic(mode: .hold, needsDoubleTap: false)
+        #expect(logic.press(at: 0) == .start)
+        #expect(logic.release(at: 0.1) == .discard)
+        #expect(logic.press(at: 1) == .start)
+        #expect(logic.release(at: 3) == .finish)
+        #expect(!logic.isHandsFree)
+    }
+
+    @Test func toggleIgnoresHowLongTheKeyIsHeld() {
+        var logic = PressLogic(mode: .toggle, needsDoubleTap: false)
+        #expect(logic.press(at: 0) == .start)
+        #expect(logic.release(at: 2) == nil)
+        #expect(logic.isHandsFree)
+        #expect(logic.press(at: 5) == .finish)
+        #expect(logic.release(at: 5.1) == nil)
+        #expect(logic.press(at: 6) == .start)
+    }
+}
+
+@Suite struct LanguageUseTests {
+    private func said(_ text: String, _ language: String?, _ kind: HistoryEntry.Kind = .dictation) -> HistoryEntry {
+        HistoryEntry(kind: kind, transcript: Transcript(segments: [Segment(start: 0, end: 1, text: text)], language: language), duration: 1)
+    }
+
+    @Test func languagesAppearOnceSpokenMoreThanOnce() {
+        var entries = [said("привет как дела", "ru"), said("всё хорошо", "ru"), said("hello there", "en")]
+        #expect(LanguageUse.of(entries).map(\.code) == ["ru"])
+        entries.append(said("see you later then my friend", "en"))
+        let use = LanguageUse.of(entries)
+        #expect(use.map(\.code) == ["en", "ru"])
+        #expect(use[0].words == 8 && use[0].recordings == 2)
+        #expect(abs(use.reduce(0) { $0 + $1.share } - 1) < 1e-9)
+    }
+
+    @Test func filesAndSilenceDontCount() {
+        #expect(LanguageUse.of([said("a b", "de", .file), said("c d", "de", .file), said("", nil), said("", nil)]).isEmpty)
+    }
+
+    @Test func gradesFollowErrors() {
+        #expect([1, 4.2, 5.5, 13.4, 25.2, 30, 67].map(Grade.letter(errors:)) == ["A+", "A", "A−", "B", "C", "D", "F"])
+    }
+}

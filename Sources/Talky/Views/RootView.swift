@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RootView: View {
-    enum Place: String { case all, dictations, files, inbox, words, styles, models }
+    enum Place: String { case all, dictations, files, inbox, words, styles, models, general, advanced, assistant, about }
 
     @Bindable var app: AppModel
     @State private var isTargeted = false
@@ -36,6 +36,12 @@ struct RootView: View {
                     Label("Words", systemImage: "character.book.closed").tag(Place.words)
                     Label("Styles", systemImage: "paintbrush.pointed").tag(Place.styles)
                     Label("Models", systemImage: "shippingbox").tag(Place.models)
+                }
+                Section("Settings") {
+                    Label("General", systemImage: "gearshape").tag(Place.general)
+                    Label("Advanced", systemImage: "slider.horizontal.3").tag(Place.advanced)
+                    Label("Assistant", systemImage: "wand.and.sparkles").tag(Place.assistant)
+                    Label("About", systemImage: "info.circle").tag(Place.about)
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
@@ -69,12 +75,20 @@ struct RootView: View {
             case .words: WordsView(app: app)
             case .styles: StylesView(app: app)
             case .models: ModelsView(app: app)
+            case .general: GeneralSettings(app: app)
+            case .advanced: AdvancedSettings(app: app)
+            case .assistant: AssistantSettings(app: app)
+            case .about: AboutSettings(app: app)
             }
         }
     }
 
     private func transcribe(_ urls: [URL]) {
-        app.files.add(urls.filter(\.isFileURL))
+        // A folder dropped here can only be a model.
+        let folders = urls.filter(\.hasDirectoryPath)
+        folders.forEach(app.addModel(folder:))
+        guard folders.count < urls.count else { return app.show(.models) }
+        app.files.add(urls.filter { $0.isFileURL && !$0.hasDirectoryPath })
         app.open = nil
         if app.place != .all { app.place = .files }
     }
@@ -117,7 +131,7 @@ private struct SetupView: View {
                     ModelStatus(app: app).frame(maxWidth: 200, alignment: .trailing)
                 } label: {
                     Text("Speech model")
-                    Text("A one-time download of \(SpeechModel.named(app.preferences.model)?.megabytes ?? 0) MB")
+                    Text("A one-time download of \(app.chosenModel?.megabytes ?? 0) MB")
                 }
             }
             .formStyle(.grouped).scrollDisabled(true).scrollContentBackground(.hidden).padding(.horizontal, -20)

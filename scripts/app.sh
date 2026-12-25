@@ -24,6 +24,7 @@ cp "$products/Talky" "$app/Contents/MacOS/"
 # MLX's shaders, and whatever else the packages carry.
 cp -R "$products"/*.bundle "$app/Contents/Resources/"
 cp Resources/Info.plist "$app/Contents/"
+cp -R Resources/*.lproj "$app/Contents/Resources/"
 cp build/Talky.icns "$app/Contents/Resources/"
 requirement=()
 [[ -n "${TALKY_IDENTITY:-}" ]] || requirement=(-r='designated => identifier "com.amikolabs.talky"')

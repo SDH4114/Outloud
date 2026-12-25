@@ -15,19 +15,7 @@ struct WordsView: View {
                     Button("Add", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 if !app.preferences.words.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        ForEach(app.preferences.words, id: \.self) { word in
-                            Button { app.preferences.words.removeAll { $0 == word } } label: {
-                                HStack(spacing: 5) {
-                                    Text(word)
-                                    Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(.quaternary, in: .capsule)
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("Remove \(word)")
-                        }
-                    }
+                    Chips(items: app.preferences.words) { word in app.preferences.words.removeAll { $0 == word } }
                 }
             } header: {
                 Text("Your words")
@@ -72,8 +60,7 @@ struct WordsView: View {
     }
 
     private func add() {
-        let new = word.trimmingCharacters(in: .whitespaces)
-        if !new.isEmpty, !app.preferences.words.contains(new) { app.preferences.words.append(new) }
+        app.addWord(word)
         word = ""
     }
 }
@@ -87,7 +74,7 @@ struct StylesView: View {
             if app.preferences.assistant == .off {
                 Section {
                     LabeledContent {
-                        SettingsLink { Text("Choose an assistant…") }
+                        Button("Choose an assistant…") { app.show(.assistant) }
                     } label: {
                         Text("Styles need an assistant")
                         Text("It rewrites what you say. Without one, text is typed as you said it.")
@@ -154,18 +141,24 @@ private struct AppIcon: View {
 }
 
 struct FolderPicker: View {
-    let title: String
-    let none: String
+    let title: LocalizedStringKey
+    let none: LocalizedStringKey
     @Binding var folder: URL?
 
     var body: some View {
-        LabeledContent(title) {
-            HStack {
-                Text(folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? none)
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                if folder != nil { Button("Clear") { folder = nil } }
-                Button("Choose…") { Self.choose { folder = $0 } }
+        HStack {
+            Text(title)
+            Spacer()
+            Group {
+                if let folder {
+                    Text(verbatim: (folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath)
+                } else {
+                    Text(none)
+                }
             }
+            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            if folder != nil { Button("Clear") { folder = nil } }
+            Button("Choose…") { Self.choose { folder = $0 } }
         }
     }
 

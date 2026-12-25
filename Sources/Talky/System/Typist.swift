@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SpeechCore
 
-/// Puts text into the front app by typing it. The clipboard isn't involved.
+/// Puts text into the front app: by typing it, which leaves the clipboard alone, or by pasting.
 final class Typist {
     private let pasteboard: NSPasteboard = {
         #if TRIAL
@@ -11,14 +11,52 @@ final class Typist {
         return .general
     }()
 
-    /// Returns `false` when macOS doesn't let us press keys.
-    func type(_ text: String) async -> Bool {
+    /// Delivers `text` the way the user prefers. Returns `false` when macOS doesn't let us press keys.
+    func deliver(_ text: String, _ preferences: Preferences) async -> Bool {
+        let text = preferences.addsSpace ? text + " " : text
+        if preferences.alsoCopies { copy(text) }
+        let done = switch preferences.output {
+        case .historyOnly: true
+        case .typing: await type(text)
+        case .pasting: await paste(text, keeping: !preferences.alsoCopies)
+        }
+        if done, preferences.output != .historyOnly, preferences.submit != .off, !Task.isCancelled {
+            // The app needs a moment to take the text in.
+            try? await Task.sleep(for: .milliseconds(120))
+            press(UInt16(kVK_Return), preferences.submit == .commandEnter ? .maskCommand : [])
+        }
+        return done
+    }
+
+    /// Pastes with ⌘V, then puts back what was on the clipboard if it is to be kept.
+    private func paste(_ text: String, keeping: Bool) async -> Bool {
+        #if TRIAL
+            if Trial.name != nil { return false }
+        #endif
+        guard AXIsProcessTrusted() else { return false }
+        let before = keeping ? snapshot() : []
+        copy(text)
+        if keeping {
+            // Asks clipboard managers not to remember it.
+            pasteboard.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
+        }
+        let own = pasteboard.changeCount
+        press(KeyNames.code(typing: "v") ?? UInt16(kVK_ANSI_V), .maskCommand)
+        guard keeping else { return true }
+        try? await Task.sleep(for: .milliseconds(500))
+        // Anything newer is the user's own copy.
+        if pasteboard.changeCount == own { restore(before) }
+        return true
+    }
+
+    private func type(_ text: String) async -> Bool {
         #if TRIAL
             // Whatever is in front then belongs to someone who isn't trying Talky out.
             if Trial.name != nil { return false }
         #endif
         guard AXIsProcessTrusted() else { return false }
         for pair in Self.events(typing: text) {
+            if Task.isCancelled { break }
             pair.forEach { $0.post(tap: .cgSessionEventTap) }
             // Some apps drop events that arrive all at once.
             try? await Task.sleep(for: .milliseconds(4))

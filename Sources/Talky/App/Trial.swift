@@ -7,7 +7,6 @@
     /// real data. Run with TALKY_TRIAL=<name>, then send commands with scripts/trial.sh.
     enum Trial {
         static let name = ProcessInfo.processInfo.environment["TALKY_TRIAL"]
-        private static var extra: [NSWindow] = []
 
         static func listen(_ app: AppModel) {
             guard let name else { return }
@@ -49,7 +48,26 @@
             case "snippet":
                 let halves = argument.split(separator: "=", maxSplits: 1).map(String.init)
                 app.preferences.snippets = [.init(trigger: halves[0], text: halves[1])]
-            case "settings": show(SettingsView(app: app).tint(.voice), "settings")
+            case "translate":
+                app.preferences.translateTo = argument
+                Task {
+                    for source in ["ru", "en", "az"] { print("status", source, argument, await Translator.status(from: source, to: argument)) }
+                    let text = "Привет! Встретимся завтра в шесть у входа в парк."
+                    do { print("translated:", try await Translator.translate(text, from: "ru", to: argument, with: Assistant(app.preferences))) }
+                    catch { print("translate failed:", error.localizedDescription) }
+                    fflush(stdout)
+                }
+            case "set": if let new = app.preferences.changed(argument) { app.preferences = new } else { print("Can't read", argument) }
+            case "add-folder": app.addModel(folder: URL(filePath: argument))
+            case "add-repo": app.addModel(repository: argument)
+            case "show": app.show(argument.isEmpty ? nil : RootView.Place(rawValue: argument))
+            case "close": NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.forEach { $0.performClose(nil) }
+            case "state":
+                let windows = NSApp.windows.filter(\.isVisible).filter { $0.frame.width > 20 || $0.title == "Item-0" }
+                    .map { "\($0.identifier?.rawValue ?? "-"):\($0.title) \($0.frame.debugDescription)" }
+                print("policy", NSApp.activationPolicy().rawValue, "windows", windows, "alert", app.alert ?? "-", "model", app.preferences.model,
+                    "phase", app.dictation.phase, "dictate", app.preferences.dictate as Any, "entries", app.history.entries.count, "spoken", app.spoken.map(\.code))
+                fflush(stdout)
             case "sample": sample(app)
             case "shot": shoot(to: URL(filePath: argument))
             case "quit": NSApp.terminate(nil)
@@ -69,14 +87,6 @@
                 .init(bundleID: "com.apple.MobileSMS", appName: "Messages", instructions: "Short and casual, no full stop at the end."),
             ]
             app.preferences.languages = ["ru", "en"]
-        }
-
-        private static func show(_ view: some View, _ title: String) {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = title
-            window.isReleasedWhenClosed = false
-            window.orderBack(nil)
-            extra.append(window)
         }
 
         /// Saves every visible window, glass and all. macOS lets an app picture its own windows without

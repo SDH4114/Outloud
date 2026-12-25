@@ -28,23 +28,23 @@ All 36 clips, any language allowed, before the language check. Rows were run at 
 | turbo fp16 | 1617 MB | 679 ms | 4.2% | 6.0% | 22.6% |
 | large-v3 8-bit | 1264 MB | 1566 ms | 5.1% | 5.1% | 23.5% |
 
-Turbo fp16 and large-v3 gain nothing over turbo 8-bit, so the app doesn't offer them.
+Turbo fp16 gains nothing over turbo 8-bit, so the app doesn't offer it.
 
 ### The figures in the app
 
-All 36 clips again on 25 December, any language allowed, **with** the language check, in three runs one after another. These are what the Models page shows, except the last two rows, which aren't offered.
+All 36 clips again on 25 December, any language allowed, with the language check described below. These are what the Models page shows.
 
 | Model | Size | Median | Speed | WER en | WER ru | WER az |
 |---|---|---|---|---|---|---|
-| turbo 4-bit (default) | 466 MB | 784 ms | 11.4 | 5.5% | 4.2% | 30.4% |
-| turbo 8-bit | 867 MB | 832 ms | 10.9 | 6.0% | 4.2% | 25.2% |
-| small 8-bit | 261 MB | 260 ms | 31.5 | 7.8% | 13.4% | 67.0% |
-| base 8-bit | 80 MB | 108 ms | 75.9 | 9.7% | 25.9% | 87.0% |
-| tiny 8-bit | 43 MB | 73 ms | 93.9 | 13.8% | 32.9% | 105.2% |
-| medium 4-bit | 438 MB | 673 ms | 13.3 | 6.5% | 7.9% | 47.0% |
-| large-v3 8-bit | 1264 MB | 1249 ms | 7.0 | 5.1% | 5.1% | 24.8% |
+| turbo 4-bit (default) | 466 MB | 729 ms | 11.9 | 5.5% | 4.2% | 30.4% |
+| turbo 8-bit | 867 MB | 759 ms | 11.3 | 6.0% | 4.2% | 25.2% |
+| large-v3 8-bit | 1264 MB | 1289 ms | 6.6 | 4.6% | 5.1% | 25.2% |
+| medium 4-bit | 438 MB | 741 ms | 10.4 | 6.5% | 7.9% | 44.3% |
+| small 8-bit | 261 MB | 387 ms | 22.0 | 7.8% | 13.4% | 67.4% |
+| base 8-bit | 80 MB | 168 ms | 50.3 | 9.7% | 26.4% | 87.8% |
+| tiny 8-bit | 43 MB | 98 ms | 65.9 | 13.8% | 32.9% | 103.5% |
 
-Medium is hardly faster than turbo and makes more mistakes; large-v3 is slower and no more accurate.
+Medium is no faster than turbo and makes more mistakes; large-v3 is much slower and about as accurate. Both are offered because people look for them, and described as such.
 
 ## Live text
 
@@ -64,9 +64,19 @@ Cost on single-language clips: median about 820 ms against 626 ms. A recording t
 
 What didn't work: telling a phrase's language from the already encoded window (WER 108%), and using few letters per second as a sign of loss (the ranges overlap).
 
-## Expected language
+## Which language is it
 
-On the first 1.5 s of a clip the language is wrong in 13 of 36 cases. Favouring the last dictated language by 3 logits gives 9 of 36, all Azerbaijani. A wrong expectation changed nothing on 3 s of speech (3 of 36 either way) or on whole clips (0 of 36).
+The first version favoured the last dictated language by 3 logits. After a Russian dictation, English spoken with a Russian accent was then taken for Russian in 10 of 12 recordings, and one was written in Russian letters.
+
+Now nothing is favoured. When the two likeliest languages are less than 6 logits apart, the speech is decoded in both and the text the model is surer of is kept. With turbo 4-bit, 12 recordings each (made with macOS voices, the accented ones with a Russian voice reading English):
+
+| | Wrong language | WER |
+|---|---|---|
+| English with a Russian accent | 0 of 12 | 0% |
+| English | 0 of 12 | 0% |
+| Russian | 0 of 12 | 0% |
+
+The same with only Russian spoken before. The 36 FLEURS clips: 0 wrong. Recordings that switch language: 15.3%, as before.
 
 ## Run it
 

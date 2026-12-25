@@ -10,10 +10,10 @@ struct Assistant {
 
         var errorDescription: String? {
             switch self {
-            case .off: "Choose an assistant in Settings to use this."
+            case .off: String(localized: "Choose an assistant in Settings to use this.")
             case .unavailable(let why): why
-            case .server(let code, let message): "The assistant’s server answered \(code): \(message)"
-            case .empty: "The assistant answered with nothing."
+            case .server(let code, let message): String(localized: "The assistant’s server answered \(code): \(message)")
+            case .empty: String(localized: "The assistant answered with nothing.")
             }
         }
     }
@@ -37,7 +37,7 @@ struct Assistant {
         case .apple:
             let system = SystemLanguageModel(guardrails: .permissiveContentTransformations)
             guard case .available = system.availability else {
-                throw Failure.unavailable("Apple’s on-device model isn’t available. Turn on Apple Intelligence in System Settings.")
+                throw Failure.unavailable(String(localized: "Apple’s on-device model isn’t available. Turn on Apple Intelligence in System Settings."))
             }
             let session = LanguageModelSession(model: system, instructions: prompt.system)
             raw = try await session.respond(to: prompt.user, options: GenerationOptions(temperature: 0.2)).content
@@ -54,7 +54,7 @@ struct Assistant {
         struct Reply: Decodable { struct Choice: Decodable { let message: Message }; let choices: [Choice] }
 
         guard let base = URL(string: server.trimmingCharacters(in: .whitespaces)), base.host() != nil else {
-            throw Failure.unavailable("The assistant’s server address isn’t valid.")
+            throw Failure.unavailable(String(localized: "The assistant’s server address isn’t valid."))
         }
         var request = URLRequest(url: base.appending(path: "chat/completions"), timeoutInterval: 30)
         request.httpMethod = "POST"

@@ -8,7 +8,14 @@ struct LibraryView: View {
     let pick: () -> Void
     @State private var query = ""
 
-    private var title: String { place.rawValue.capitalized.replacing("All", with: "Everything") }
+    private var title: LocalizedStringKey {
+        switch place {
+        case .dictations: "Dictations"
+        case .files: "Files"
+        case .inbox: "Inbox"
+        default: "Everything"
+        }
+    }
 
     /// `nil` means all.
     private var kinds: Set<HistoryEntry.Kind>? {
@@ -75,7 +82,7 @@ struct LibraryView: View {
         .padding(.leading, 68).padding(.top, 20)
     }
 
-    private var promise: String {
+    private var promise: LocalizedStringKey {
         switch place {
         case .files: "Transcripts of your files will be kept here."
         case .inbox: "Thoughts you send to the inbox will be listed here too."
@@ -85,8 +92,8 @@ struct LibraryView: View {
     }
 
     private static func name(of day: Date) -> String {
-        if Calendar.current.isDateInToday(day) { return "Today" }
-        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
+        if Calendar.current.isDateInToday(day) { return String(localized: "Today") }
+        if Calendar.current.isDateInYesterday(day) { return String(localized: "Yesterday") }
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 }
@@ -94,7 +101,7 @@ struct LibraryView: View {
 /// A round button with a line about what it does.
 private struct Strip<Title: View, Hint: View, Side: View>: View {
     let icon: String
-    let action: String
+    let action: LocalizedStringKey
     let press: () -> Void
     @ViewBuilder let title: Title
     @ViewBuilder let hint: Hint
@@ -125,7 +132,7 @@ private struct Strip<Title: View, Hint: View, Side: View>: View {
 }
 
 extension Strip where Side == EmptyView {
-    init(icon: String, action: String, press: @escaping () -> Void, @ViewBuilder title: () -> Title, @ViewBuilder hint: () -> Hint) {
+    init(icon: String, action: LocalizedStringKey, press: @escaping () -> Void, @ViewBuilder title: () -> Title, @ViewBuilder hint: () -> Hint) {
         self.init(icon: icon, action: action, press: press, title: title, hint: hint, side: { EmptyView() })
     }
 }
@@ -157,10 +164,11 @@ private struct TalkStrip: View {
     }
 
     private var hint: String {
-        if isListening { return "Escape cancels" }
+        if isListening { return app.preferences.cancel.map { String(localized: "\($0.label) cancels") } ?? "" }
         if let problem = app.problem(with: .dictate) { return problem }
-        let tap = app.preferences.dictate?.isLoneModifier == true ? "Tap it twice" : "Tap it"
-        return "\(tap) to talk hands-free. Drop a video or audio file anywhere here to get its text."
+        return app.preferences.dictate?.isLoneModifier == true
+            ? String(localized: "Tap it twice to talk hands-free. Drop a video or audio file anywhere here to get its text.")
+            : String(localized: "Tap it to talk hands-free. Drop a video or audio file anywhere here to get its text.")
     }
 }
 
@@ -205,14 +213,14 @@ private struct EntryRow: View {
                 .font(.callout.monospacedDigit()).foregroundStyle(.tertiary)
                 .frame(width: 52, alignment: .trailing)
             VStack(alignment: .leading, spacing: 5) {
-                Text(entry.text.isEmpty ? "No speech" : String(entry.text.prefix(600)))
+                Text(entry.text.isEmpty ? String(localized: "No speech") : String(entry.text.prefix(600)))
                     .font(.page(16)).lineSpacing(4).lineLimit(entry.kind == .file ? 3 : 6)
                     .foregroundStyle(entry.text.isEmpty ? .secondary : .primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(details).font(.caption).foregroundStyle(.secondary)
             }
             if entry.bookmark != nil {
-                Button("Show in Finder", systemImage: "folder", action: showOriginal)
+                Button("Show in Finder", systemImage: "folder", action: { app.openOriginal(of: entry) })
                     .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Show in Finder")
             }
             Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
@@ -230,7 +238,7 @@ private struct EntryRow: View {
         .contextMenu {
             Button("Copy", action: copy)
             Button("Open", action: open)
-            if entry.kind == .file { OriginalFileButtons(entry: entry) }
+            if entry.bookmark != nil { OriginalFileButtons(app: app, entry: entry) }
             Divider()
             Button("Delete", role: .destructive) { app.delete([entry.id]) }
         }
@@ -241,16 +249,8 @@ private struct EntryRow: View {
         if let source = entry.source { parts.append(source) }
         parts.append(SubtitleWriter.clock(entry.duration))
         if let language = entry.transcript.language { parts.append(languageName(language)) }
-        if entry.kind == .edit { parts.append("Edited by voice") }
+        if entry.kind == .edit { parts.append(String(localized: "Edited by voice")) }
         return parts.joined(separator: "  ·  ")
-    }
-
-    private func showOriginal() {
-        if let file = entry.file {
-            NSWorkspace.shared.activateFileViewerSelecting([file])
-        } else {
-            app.alert = "“\(entry.source ?? "The original")” can’t be found. It may have been deleted, or its disk isn’t connected."
-        }
     }
 
     private func copy() {
@@ -297,25 +297,21 @@ private struct JobList: View {
 
     private func status(_ job: FileQueue.Job) -> String {
         switch job.state {
-        case .waiting: "Waiting"
-        case .reading: "Reading the sound"
+        case .waiting: String(localized: "Waiting")
+        case .reading: String(localized: "Reading the sound")
         case .transcribing(let share): share.formatted(.percent.precision(.fractionLength(0)))
-        case .failed: "Couldn’t transcribe"
+        case .failed: String(localized: "Couldn’t transcribe")
         }
     }
 }
 
 /// Ways back to the video or audio a transcript came from.
 struct OriginalFileButtons: View {
+    let app: AppModel
     let entry: HistoryEntry
 
     var body: some View {
-        let file = entry.file
-        Group {
-            Button("Show in Finder", systemImage: "folder") { file.map { NSWorkspace.shared.activateFileViewerSelecting([$0]) } }
-            Button("Play Original", systemImage: "play") { file.map { _ = NSWorkspace.shared.open($0) } }
-        }
-        .disabled(file == nil)
-        .help(file == nil ? "The original file can’t be found" : "")
+        Button("Show in Finder", systemImage: "folder") { app.openOriginal(of: entry) }
+        Button("Play Original", systemImage: "play") { app.openOriginal(of: entry, play: true) }
     }
 }

@@ -3,20 +3,24 @@ import Foundation
 public enum EngineError: LocalizedError, Equatable {
     case modelIncomplete(String)
     case unsupportedModel(String)
+    case otherFormat(String)
+    case notOnHub(String)
     case notLoaded
     case noAudio
     case unreadableFile(String)
 
     public var errorDescription: String? {
         switch self {
-        case .modelIncomplete(let name): "The model “\(name)” is missing files. Download it again."
-        case .unsupportedModel(let name): "“\(name)” isn’t a multilingual Whisper model."
-        case .notLoaded: "No model is loaded."
-        case .noAudio: "This file has no sound."
+        case .modelIncomplete(let name): String(localized: "The model “\(name)” is missing files.")
+        case .unsupportedModel(let name): String(localized: "“\(name)” isn’t a multilingual Whisper model.")
+        case .otherFormat(let name): String(localized: "“\(name)” is in another format. Talky reads Whisper models as .safetensors, not .gguf or .bin.")
+        case .notOnHub(let name): String(localized: "“\(name)” can’t be found on Hugging Face.")
+        case .notLoaded: String(localized: "No model is loaded.")
+        case .noAudio: String(localized: "This file has no sound.")
         case .unreadableFile(let name):
             MediaDecoder.ffmpegURL() == nil
-                ? "“\(name)” can’t be read. Installing ffmpeg adds support for more formats."
-                : "“\(name)” isn’t video or audio that can be read."
+                ? String(localized: "“\(name)” can’t be read. Installing ffmpeg adds support for more formats.")
+                : String(localized: "“\(name)” isn’t video or audio that can be read.")
         }
     }
 }

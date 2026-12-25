@@ -6,6 +6,7 @@ final class OverlayPanel: NSPanel {
     private static let area = NSSize(width: 620, height: 260)
 
     init(app: AppModel) {
+        self.app = app
         dictation = app.dictation
         super.init(
             contentRect: NSRect(origin: .zero, size: Self.area), styleMask: [.borderless, .nonactivatingPanel],
@@ -18,19 +19,20 @@ final class OverlayPanel: NSPanel {
         ignoresMouseEvents = true
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
-        contentView = NSHostingView(rootView: OverlayView(dictation: app.dictation))
+        contentView = NSHostingView(rootView: OverlayView(app: app))
     }
 
     override var canBecomeKey: Bool { false }
 
+    private let app: AppModel
     private let dictation: Dictation
     private var hiding: Task<Void, Never>?
 
-    /// Comes up at the bottom of the screen the pointer is on.
+    /// Comes up on the screen the pointer is on.
     func show() {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let area = screen?.visibleFrame {
-            setFrameOrigin(NSPoint(x: area.midX - Self.area.width / 2, y: area.minY + 12))
+            setFrameOrigin(NSPoint(x: area.midX - Self.area.width / 2, y: app.preferences.overlayPosition == .top ? area.maxY - Self.area.height - 4 : area.minY + 12))
         }
         orderFrontRegardless()
         hiding?.cancel()
@@ -44,18 +46,25 @@ final class OverlayPanel: NSPanel {
 }
 
 struct OverlayView: View {
-    let dictation: Dictation
+    let app: AppModel
+    private var dictation: Dictation { app.dictation }
+    private var isOnTop: Bool { app.preferences.overlayPosition == .top }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isShown: Bool { dictation.phase == .listening ? dictation.isSettled : dictation.phase != .idle }
+    private var isShown: Bool {
+        // Something going wrong is worth showing even to those who want no overlay.
+        if app.preferences.overlay == .off { return if case .notice = dictation.phase { true } else { false } }
+        return dictation.phase == .listening ? dictation.isSettled : dictation.phase != .idle
+    }
 
     var body: some View {
         VStack {
-            Spacer(minLength: 0)
+            if !isOnTop { Spacer(minLength: 0) }
             if isShown {
                 OverlayCard(dictation: dictation)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.86, anchor: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.86, anchor: isOnTop ? .top : .bottom).combined(with: .opacity))
             }
+            if isOnTop { Spacer(minLength: 0) }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -142,10 +151,10 @@ private struct OverlayCard: View {
 
     private var title: String {
         let what = switch dictation.purpose {
-        case .dictate: "Listening"
-        case .inbox: "To inbox"
-        case .edit: "What to change?"
+        case .dictate: String(localized: "Listening")
+        case .inbox: String(localized: "To inbox")
+        case .edit: String(localized: "What to change?")
         }
-        return dictation.isHandsFree ? what + " · press again to finish" : what
+        return dictation.isHandsFree ? what + String(localized: " · press again to finish") : what
     }
 }

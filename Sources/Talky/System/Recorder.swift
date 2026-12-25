@@ -3,11 +3,11 @@ import Foundation
 import SpeechEngine
 import Synchronization
 
-/// Records the default microphone as 16 kHz mono.
+/// Records a microphone as 16 kHz mono.
 nonisolated final class Recorder: Sendable {
     enum Failure: LocalizedError {
         case noMicrophone
-        var errorDescription: String? { "No microphone found." }
+        var errorDescription: String? { String(localized: "No microphone found.") }
     }
 
     private struct State {
@@ -25,22 +25,30 @@ nonisolated final class Recorder: Sendable {
     /// Everything recorded so far.
     var samples: [Float] { state.withLock { $0.samples } }
     var count: Int { state.withLock { $0.samples.count } }
+    /// What was recorded after the first `start` samples. Copying only this keeps long dictations cheap.
+    func samples(from start: Int) -> [Float] { state.withLock { Array($0.samples[min(start, $0.samples.count)...]) } }
     /// Loudness right now, in decibels below the loudest possible.
     var decibels: Float { state.withLock { $0.decibels } }
     static let silence: Float = -75
 
-    func start() throws {
+    /// Records `microphone`, or the system's choice when it is `nil` or unplugged.
+    func start(_ microphone: String?) throws {
         state.withLock { $0 = State() }
         #if TRIAL
             if let path = ProcessInfo.processInfo.environment["TALKY_FAKE_MIC"] { return play(URL(filePath: path)) }
         #endif
         let engine = AVAudioEngine()
         let node = engine.inputNode
+        if let microphone, var number = Sound.microphones().first(where: { $0.id == microphone })?.number, let unit = node.audioUnit {
+            AudioUnitSetProperty(
+                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &number,
+                UInt32(MemoryLayout<AudioDeviceID>.size))
+        }
         let format = node.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noMicrophone }
         let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
         guard let converter = AVAudioConverter(from: format, to: target) else { throw Failure.noMicrophone }
-        nonisolated(unsafe) let resampler = converter
+        let resampler = converter
         node.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * 16_000 / format.sampleRate) + 32
             guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
@@ -60,7 +68,7 @@ nonisolated final class Recorder: Sendable {
             node.removeTap(onBus: 0)
             throw error
         }
-        nonisolated(unsafe) let running = engine
+        let running = engine
         input.withLock { $0.engine = running }
     }
 

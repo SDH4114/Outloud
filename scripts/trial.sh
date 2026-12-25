@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 name="${TALKY_TRIAL:-talky-trial}"
 if [[ "${1:-}" == start ]]; then
-    open -g -n --env TALKY_TRIAL="$name" ${2:+--env TALKY_FAKE_MIC="$2"} dist/Talky.app
+    open -g -n --stdout "${TALKY_TRIAL_LOG:-/dev/null}" --env TALKY_TRIAL="$name" ${2:+--env TALKY_FAKE_MIC="$2"} dist/Talky.app
 else
     osascript -l JavaScript -e 'function run(a) { ObjC.import("Foundation");
         $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately(a[0], a[1], $(), true) }' \

@@ -82,7 +82,7 @@ enum Shortcut: Codable, Hashable {
 
 enum KeyNames {
     private static let special: [Int: String] = [
-        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_Escape: "⎋", kVK_ForwardDelete: "⌦",
+        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_Escape: "Escape", kVK_ForwardDelete: "⌦",
         kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_Home: "↖", kVK_End: "↘",
         kVK_PageUp: "⇞", kVK_PageDown: "⇟", kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5",
         kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
@@ -137,6 +137,7 @@ final class ShortcutCenter {
     private var modifiers: [Purpose: ModifierKey] = [:]
     private var hotKeys: [EventHotKeyRef] = []
     private var escape: EventHotKeyRef?
+    private var cancelKey: Shortcut?
     private var monitors: [Any] = []
     private static let signature: OSType = 0x54_4C_4B_59  // "TLKY"
     private static let escapeID: UInt32 = 99
@@ -163,11 +164,12 @@ final class ShortcutCenter {
 
     /// Replaces all shortcuts. Returns those another app has already taken.
     @discardableResult
-    func register(_ shortcuts: [Purpose: Shortcut]) -> Set<Purpose> {
+    func register(_ shortcuts: [Purpose: Shortcut], cancel: Shortcut?, mode: PressLogic.Mode) -> Set<Purpose> {
         hotKeys.forEach { UnregisterEventHotKey($0) }
         hotKeys = []
         modifiers = [:]
-        logic = shortcuts.mapValues { PressLogic(needsDoubleTap: $0.isLoneModifier) }
+        cancelKey = cancel
+        logic = shortcuts.mapValues { PressLogic(mode: mode, needsDoubleTap: $0.isLoneModifier) }
         var taken: Set<Purpose> = []
         for (purpose, shortcut) in shortcuts {
             switch shortcut {
@@ -191,11 +193,11 @@ final class ShortcutCenter {
     /// The recording ended without the shortcut.
     func reset() { for purpose in logic.keys { logic[purpose]?.reset() } }
 
-    /// Escape cancels, but only while there is something to cancel: other apps need it too.
+    /// Escape, or whatever cancels, is ours only while there is something to cancel: other apps need it too.
     func catchEscape(_ on: Bool) {
-        if on, escape == nil {
+        if on, escape == nil, case .keys(let code, let flags) = cancelKey {
             RegisterEventHotKey(
-                UInt32(kVK_Escape), 0, EventHotKeyID(signature: Self.signature, id: Self.escapeID),
+                UInt32(code), flags.carbon, EventHotKeyID(signature: Self.signature, id: Self.escapeID),
                 GetApplicationEventTarget(), 0, &escape)
         } else if !on, let key = escape {
             UnregisterEventHotKey(key)

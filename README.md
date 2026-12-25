@@ -4,20 +4,24 @@ Dictation and transcription for macOS that runs entirely on your Mac. Hold a key
 
 ![A transcript with times](docs/images/transcript.png)
 
+![Models with grades for the languages you speak](docs/images/models.png)
+
 ## What it does
 
 - **Dictation in any app.** The words show up on screen while you talk; the final text is typed when you let go.
 - **Any language Whisper knows**, told from the speech itself, also when you switch between sentences.
 - **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times, export to TXT, SRT and VTT, and lead back to the original file.
-- **Models**: five to choose from, with accuracy, speed and size measured for each.
+- **Translation.** Speak one language, get another typed. Done by Apple's translator on this Mac; languages it doesn't know, such as Azerbaijani, need an assistant that does.
+- **Models**: seven to choose from, with speed and a grade for each language you speak, or bring your own Whisper model: a folder, or a Hugging Face repository.
 - **Voice inbox.** A second shortcut adds a thought to today's note in a folder of your choice, such as an Obsidian vault.
 - **Editing by voice.** Select text, say what to change.
 - **Your words.** Names you add, and names of files and functions from the project you're in, are spelled right.
 - **Snippets**: say "my address", get the address.
 - **Styles**: a different way of writing in each app.
+- **Out of the way**: close the window (⌘W) and Talky stays in the menu bar only; ⌘Q quits.
 - **History** of everything said, searchable, kept on this Mac.
 
-Editing by voice and styles need a language model: Apple's on-device one, or any server with an OpenAI-style API. They are off until you choose one. Speech recognition never leaves the Mac.
+Editing by voice, styles and some translations need a language model: Apple's on-device one, or any server with an OpenAI-style API. They are off until you choose one. Speech recognition never leaves the Mac.
 
 ## Requirements
 
@@ -44,12 +48,14 @@ Without a signing certificate the app is signed ad hoc, and macOS may ask for bo
 
 | | |
 |---|---|
-| Dictate | hold ⌥Space, or tap it twice to talk hands-free |
+| Dictate | hold ⌥Space, or tap it to talk hands-free and tap again to finish |
 | Add to the inbox | right ⌥, once a folder is chosen |
 | Edit selected text | ⌃⌥Space |
 | Cancel | Escape |
 
-Models are in the main window; shortcuts, languages and the rest are in Settings.
+Everything can be changed in the main window: shortcuts, languages, translation and sound under General, the overlay and how text is put in under Advanced. The interface is in English or Russian.
+
+Your own model must be a multilingual Whisper with `.safetensors` files. `.gguf` and `.bin` files, and other kinds of model such as Parakeet, don't work.
 
 ## Development
 

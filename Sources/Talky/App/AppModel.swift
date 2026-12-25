@@ -19,14 +19,22 @@ final class AppModel {
         didSet {
             guard preferences != oldValue else { return }
             preferences.save()
-            if [preferences.dictate, preferences.inbox, preferences.edit] != [oldValue.dictate, oldValue.inbox, oldValue.edit] {
+            if [preferences.dictate, preferences.inbox, preferences.edit, preferences.cancel]
+                != [oldValue.dictate, oldValue.inbox, oldValue.edit, oldValue.cancel] || preferences.pressMode != oldValue.pressMode
+            {
                 registerShortcuts()
             }
+            if preferences.theme != oldValue.theme { applyTheme() }
+            if preferences.unloadsAfter != oldValue.unloadsAfter { engineIsIdle() }
             if preferences.model != oldValue.model { Task { await warmUp() } }
         }
     }
-    private(set) var history: History
-    private var models: [String: ModelState] = [:]
+    private(set) var history: History { didSet { spoken = LanguageUse.of(history.entries) } }
+    /// The languages dictated so far, the most used first.
+    private(set) var spoken: [LanguageUse] = []
+    private var states: [String: ModelState] = [:]
+    /// Whisper models other tools left in the Hugging Face cache.
+    private var found: [Preferences.OwnModel] = []
     /// The model to switch to once it's downloaded.
     private(set) var wanted: String?
     private(set) var takenShortcuts: Set<ShortcutCenter.Purpose> = []
@@ -55,12 +63,15 @@ final class AppModel {
         return URL.applicationSupportDirectory.appending(path: "Talky")
     }()
 
-    init(preferences: Preferences = .load(), historyURL: URL = AppModel.folder.appending(path: "history.json")) {
-        var preferences = preferences
-        // A model no longer offered.
-        if SpeechModel.named(preferences.model) == nil { preferences.model = SpeechModel.standard.id }
+    /// Opens the main window; set as soon as there is a view to ask.
+    @ObservationIgnored var openMain: () -> Void = {}
+
+    init() {
+        Preferences.moveIn(to: Self.folder)
+        let preferences = Preferences.load()
         self.preferences = preferences
-        history = History(url: historyURL)
+        history = History(url: Self.folder.appending(path: "history.json"))
+        spoken = LanguageUse.of(history.entries)
         dictation = Dictation(app: self)
         files = FileQueue(app: self)
     }
@@ -72,6 +83,7 @@ final class AppModel {
         shortcuts.onHandsFree = { [weak self] in self?.dictation.handsFree() }
         shortcuts.onEscape = { [weak self] in self?.dictation.discard() }
         registerShortcuts()
+        applyTheme()
         if let project = preferences.project { _ = projectWords.words(for: project) }
         Task { await findModels() }
         Task { await watchPermissions() }
@@ -85,7 +97,7 @@ final class AppModel {
         chosen[.dictate] = preferences.dictate
         chosen[.inbox] = preferences.inbox
         chosen[.edit] = preferences.edit
-        takenShortcuts = shortcuts.register(chosen)
+        takenShortcuts = shortcuts.register(chosen, cancel: preferences.cancel, mode: preferences.pressMode)
     }
 
     func act(_ purpose: ShortcutCenter.Purpose, _ action: PressLogic.Action) {
@@ -115,12 +127,6 @@ final class AppModel {
         }
     }
 
-    func playStart() {
-        guard preferences.playsSounds, let sound = NSSound(named: "Tink") else { return }
-        sound.volume = 0.25
-        sound.play()
-    }
-
     func dictationEnded() {
         shortcuts.catchEscape(false)
         shortcuts.reset()
@@ -131,29 +137,35 @@ final class AppModel {
     func problem(with purpose: ShortcutCenter.Purpose) -> String? {
         switch model {
         case .ready: break
-        case .downloading(let share): return "The speech model is \(Int(share * 100))% downloaded"
-        default: return "Download a speech model first"
+        case .downloading(let share): return String(localized: "The speech model is \(Int(share * 100))% downloaded")
+        default: return String(localized: "Download a speech model first")
         }
         #if TRIAL
             if ProcessInfo.processInfo.environment["TALKY_FAKE_MIC"] != nil { return nil }
         #endif
-        if !canHear { return "Allow the microphone in System Settings" }
-        if purpose == .edit, preferences.assistant == .off { return "Choose an assistant in Settings to edit by voice" }
+        if !canHear { return String(localized: "Allow the microphone in System Settings") }
+        if purpose == .edit, preferences.assistant == .off { return String(localized: "Choose an assistant in Settings to edit by voice") }
         return nil
+    }
+
+    func addWord(_ text: String) {
+        let word = text.trimmingCharacters(in: .whitespaces)
+        if !word.isEmpty, !preferences.words.contains(word) { preferences.words.append(word) }
     }
 
     // MARK: - History
 
-    /// The language last dictated, from a phrase long enough to be sure of it.
-    var recentLanguage: String? {
-        history.entries.first { $0.kind != .file && $0.duration >= 3 && $0.transcript.language != nil }?.transcript.language
+    /// Languages this person can be expected to speak: those dictated before, the Mac's own, and English.
+    var familiarLanguages: [String] {
+        let own = Locale.preferredLanguages.compactMap { Locale(identifier: $0).language.languageCode?.identifier }
+        return Array(Set(spoken.map(\.code) + own + ["en"]))
     }
 
     func record(_ entry: HistoryEntry) { attempt { try history.add(entry) } }
     func delete(_ ids: Set<UUID>) { attempt { try history.remove(ids) } }
 
     private func attempt(_ change: () throws -> Void) {
-        do { try change() } catch { alert = "History couldn’t be saved: \(error.localizedDescription)" }
+        do { try change() } catch { alert = String(localized: "History couldn’t be saved: \(error.localizedDescription)") }
     }
 
     // MARK: - Speech model
@@ -161,13 +173,62 @@ final class AppModel {
     /// Where the chosen model stands.
     var model: ModelState { state(of: preferences.model) }
 
-    func state(of id: String) -> ModelState { models[id] ?? .unknown }
+    func state(of id: String) -> ModelState { states[id] ?? .unknown }
 
-    private func findModels() async {
-        for known in SpeechModel.all where state(of: known.id) == .unknown {
-            models[known.id] = await ModelStore.local(known.id).map(ModelState.ready) ?? .missing
+    /// Everything on offer: the catalogue, and the user's own.
+    var models: [SpeechModel] {
+        SpeechModel.all + (preferences.ownModels + found).map { own in
+            SpeechModel(
+                id: own.id, name: own.name,
+                detail: own.id.hasPrefix("/") ? (own.id as NSString).abbreviatingWithTildeInPath : own.id, megabytes: own.megabytes)
         }
+    }
+
+    var chosenModel: SpeechModel? { models.first { $0.id == preferences.model } }
+
+    func findModels() async {
+        let known = Set(SpeechModel.all.map(\.id) + preferences.ownModels.map(\.id))
+        found = await Task.detached { ModelStore.others(besides: known) }.value
+            .map { .init(id: $0.id, name: $0.id.split(separator: "/").last.map(String.init) ?? $0.id, megabytes: $0.megabytes) }
+        // The chosen model first: dictation may be waiting for it.
+        for id in [preferences.model] + models.map(\.id) where downloads[id] == nil {
+            states[id] = await ModelStore.local(id).map(ModelState.ready) ?? .missing
+        }
+        // One that is no longer offered, or whose folder is gone.
+        if chosenModel == nil || preferences.model.hasPrefix("/") && model == .missing { preferences.model = SpeechModel.standard.id }
         await warmUp()
+    }
+
+    /// Takes a folder with a model in it, and switches to it.
+    func addModel(folder: URL) {
+        let id = folder.standardizedFileURL.path(percentEncoded: false).trimmingSuffix("/")
+        attemptToAdd(id, name: folder.lastPathComponent) { try ModelStore.inspect(folder) }
+    }
+
+    /// Takes a Hugging Face repository, as `name/model` or its address, downloads it and switches to it.
+    func addModel(repository text: String) {
+        let id = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacing(/^(https?:\/\/)?(www\.)?huggingface\.co\//, with: "")
+            .split(separator: "/").prefix(2).joined(separator: "/")
+        attemptToAdd(id, name: id.split(separator: "/").last.map(String.init) ?? id) { try await ModelStore.inspect(repository: id) }
+    }
+
+    private(set) var isAddingModel = false
+
+    private func attemptToAdd(_ id: String, name: String, _ inspect: @escaping () async throws -> Int) {
+        if models.contains(where: { $0.id == id }) { return use(id) }
+        isAddingModel = true
+        Task {
+            do {
+                let megabytes = try await inspect()
+                preferences.ownModels.append(.init(id: id, name: name, megabytes: megabytes))
+                if let folder = await ModelStore.local(id) { states[id] = .ready(folder) }
+                use(id)
+            } catch {
+                alert = error.localizedDescription
+            }
+            isAddingModel = false
+        }
     }
 
     /// Loads the model ahead of the first dictation. The very first time, macOS compiles the
@@ -190,30 +251,34 @@ final class AppModel {
     }
 
     func download(_ id: String) {
-        models[id] = .downloading(0)
+        states[id] = .downloading(0)
         downloads[id] = Task {
             do {
-                let folder = try await ModelStore.download(id) { [weak self] share in
+                let folder = try await ModelStore.download(id) { share in
                     // Reported many times a second; only whole percents show.
                     let share = ModelState.downloading((share * 100).rounded(.down) / 100)
-                    if let self, case .downloading = state(of: id), models[id] != share { models[id] = share }
+                    if case .downloading = self.state(of: id), self.states[id] != share { self.states[id] = share }
                 }
                 try Task.checkCancellation()
-                models[id] = .ready(folder)
+                states[id] = .ready(folder)
                 if preferences.model == id {
                     await warmUp()
                 } else if wanted == id {
                     use(id)
                 }
+                downloads[id] = nil
             } catch {
-                models[id] = Task.isCancelled ? .missing : .failed(error.localizedDescription)
+                // Cancelled ones were tidied up already, and may have been started again since.
+                guard !Task.isCancelled else { return }
+                downloads[id] = nil
+                states[id] = .failed(error.localizedDescription)
             }
         }
     }
 
     func cancelDownload(_ id: String) {
-        downloads[id]?.cancel()
-        models[id] = .missing
+        downloads.removeValue(forKey: id)?.cancel()
+        states[id] = .missing
         if wanted == id { wanted = nil }
     }
 
@@ -221,9 +286,11 @@ final class AppModel {
         guard id != preferences.model else { return }
         do {
             try ModelStore.delete(id)
-            models[id] = .missing
+            states[id] = .missing
+            preferences.ownModels.removeAll { $0.id == id }
+            found.removeAll { $0.id == id }
         } catch {
-            alert = "The model couldn’t be deleted: \(error.localizedDescription)"
+            alert = String(localized: "The model couldn’t be deleted: \(error.localizedDescription)")
         }
     }
 
@@ -238,7 +305,7 @@ final class AppModel {
             if !wasLoaded { Log.timing.info("Model loaded in \((ContinuousClock.now - start).description, privacy: .public)") }
             return true
         } catch {
-            models[preferences.model] = .failed(error.localizedDescription)
+            states[preferences.model] = .failed(error.localizedDescription)
             return false
         }
     }
@@ -248,11 +315,44 @@ final class AppModel {
     /// Gives the memory back after a few minutes without use.
     func engineIsIdle() {
         unload?.cancel()
-        guard !dictation.isBusy, !files.isRunning else { return }
+        guard !dictation.isBusy, !files.isRunning, let minutes = preferences.unloadsAfter else { return }
         unload = Task {
-            try? await Task.sleep(for: .seconds(300))
+            try? await Task.sleep(for: .seconds(minutes * 60))
             if !Task.isCancelled, !dictation.isBusy, !files.isRunning { await engine.unload() }
         }
+    }
+
+    // MARK: - Window
+
+    /// Nobody asked for the window: only once everything is set up, though.
+    var startsInBackground: Bool { preferences.startsHidden && preferences.finishedSetup }
+
+    /// Shows a page of the main window, opening it if it's closed.
+    func show(_ page: RootView.Place? = nil) {
+        if let page {
+            place = page
+            open = nil
+        }
+        NSApp.setActivationPolicy(.regular)
+        openMain()
+        NSApp.activate()
+    }
+
+    private func applyTheme() {
+        NSApp.appearance = switch preferences.theme {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// Finds an original file in the Finder, or plays it.
+    func openOriginal(of entry: HistoryEntry, play: Bool = false) {
+        guard let file = entry.file else {
+            alert = String(localized: "“\(entry.source ?? "")” can’t be found. It may have been deleted, or its disk isn’t connected.")
+            return
+        }
+        if play { NSWorkspace.shared.open(file) } else { NSWorkspace.shared.activateFileViewerSelecting([file]) }
     }
 
     // MARK: - Permissions
@@ -288,4 +388,8 @@ final class AppModel {
     private func openSettings(_ pane: String) {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
     }
+}
+
+extension String {
+    func trimmingSuffix(_ suffix: String) -> String { count > 1 && hasSuffix(suffix) ? String(dropLast(suffix.count)) : self }
 }

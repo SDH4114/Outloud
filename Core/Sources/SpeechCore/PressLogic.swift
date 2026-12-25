@@ -19,12 +19,26 @@ public struct PressLogic: Sendable {
         case releasing
     }
 
+    /// What a press means.
+    public enum Mode: String, Codable, CaseIterable, Sendable {
+        /// Hold to talk, or tap to talk hands-free.
+        case automatic
+        /// Only while held.
+        case hold
+        /// One press starts, the next finishes.
+        case toggle
+    }
+
+    public var mode: Mode
     public var needsDoubleTap: Bool
     public var holdThreshold: TimeInterval = 0.3
     public var doubleTapWindow: TimeInterval = 0.4
     private(set) var state = State.idle
 
-    public init(needsDoubleTap: Bool) { self.needsDoubleTap = needsDoubleTap }
+    public init(mode: Mode = .automatic, needsDoubleTap: Bool) {
+        self.mode = mode
+        self.needsDoubleTap = needsDoubleTap
+    }
 
     public var isHandsFree: Bool { state == .handsFree }
 
@@ -50,9 +64,13 @@ public struct PressLogic: Sendable {
 
     public mutating func release(at time: TimeInterval) -> Action? {
         switch state {
-        case .holding(let since) where time - since >= holdThreshold:
+        case .holding(let since) where mode != .toggle && time - since >= holdThreshold:
             state = .idle
             return .finish
+        case .holding where mode == .hold:
+            // Too short to have said anything.
+            state = .idle
+            return .discard
         case .holding:
             state = needsDoubleTap ? .tappedOnce(at: time) : .handsFree
             return needsDoubleTap ? .discard : nil

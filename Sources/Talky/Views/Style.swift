@@ -56,6 +56,6 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-func languageName(_ code: String) -> String {
-    Locale.current.localizedString(forLanguageCode: code)?.localizedCapitalized ?? code.uppercased()
+nonisolated func languageName(_ code: String, in language: String? = nil) -> String {
+    (language.map(Locale.init(identifier:)) ?? Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")).localizedString(forLanguageCode: code)?.localizedCapitalized ?? code.uppercased()
 }
