@@ -8,13 +8,19 @@ struct LibraryView: View {
     let pick: () -> Void
     @State private var query = ""
 
-    private var title: LocalizedStringKey {
-        switch place {
-        case .dictations: "Dictations"
-        case .files: "Files"
-        case .inbox: "Inbox"
-        default: "Everything"
+    /// The inbox is for those who use it.
+    private var hasInbox: Bool {
+        place == .inbox || app.preferences.inboxFolder != nil || app.history.entries.contains { $0.kind == .inbox }
+    }
+
+    private var filter: some View {
+        Picker("Show", selection: Binding { place } set: { app.place = $0 }) {
+            Text("Everything").tag(RootView.Place.all)
+            Text("Dictations").tag(RootView.Place.dictations)
+            Text("Files").tag(RootView.Place.files)
+            if hasInbox { Text("Inbox").tag(RootView.Place.inbox) }
         }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 
     /// `nil` means all.
@@ -36,7 +42,8 @@ struct LibraryView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if query.isEmpty { strip.padding(.bottom, 28) }
+                if query.isEmpty { strip.padding(.bottom, 20) }
+                filter.frame(maxWidth: .infinity).padding(.bottom, 24)
                 if kinds?.contains(.file) ?? true, !app.files.jobs.isEmpty {
                     JobList(files: app.files).padding(.bottom, 28)
                 }
@@ -56,8 +63,12 @@ struct LibraryView: View {
             .padding(.horizontal, 28).padding(.vertical, 20)
             .frame(maxWidth: .infinity)
         }
+        .overlay(alignment: .bottom) {
+            if !app.deleted.isEmpty { DeletedBar(app: app).transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 1), value: app.deleted.isEmpty)
         .searchable(text: $query, placement: .toolbar, prompt: "Search everything you said")
-        .navigationTitle(title)
+        .navigationTitle("History")
     }
 
     /// How to add to what this screen shows.
@@ -95,6 +106,21 @@ struct LibraryView: View {
         if Calendar.current.isDateInToday(day) { return String(localized: "Today") }
         if Calendar.current.isDateInYesterday(day) { return String(localized: "Yesterday") }
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+}
+
+/// The way back from a deletion.
+private struct DeletedBar: View {
+    let app: AppModel
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(app.deleted.count == 1 ? String(localized: "Deleted") : String(localized: "Deleted: \(app.deleted.count)"))
+            Button("Undo") { app.undelete() }.buttonStyle(.borderless).foregroundStyle(Color.voice).fontWeight(.medium)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.bottom, 18)
     }
 }
 
@@ -224,8 +250,14 @@ private struct EntryRow: View {
                     .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Show in Finder")
             }
             Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
-                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Copy")
                 .opacity(isHovered || copied ? 1 : 0)
+            Menu("Export", systemImage: "square.and.arrow.up") { ExportButtons(app: app, entry: entry) }
+                .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
+                .foregroundStyle(.secondary).help("Export").opacity(isHovered ? 1 : 0)
+            Button("Delete", systemImage: "trash") { app.delete([entry.id]) }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Delete")
+                .opacity(isHovered ? 1 : 0)
         }
         .padding(.vertical, 11).padding(.trailing, 12)
         .background(isHovered ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
@@ -235,9 +267,11 @@ private struct EntryRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "Copy", copy)
+        .accessibilityAction(named: "Delete") { app.delete([entry.id]) }
         .contextMenu {
             Button("Copy", action: copy)
             Button("Open", action: open)
+            Menu("Export") { ExportButtons(app: app, entry: entry) }
             if entry.bookmark != nil { OriginalFileButtons(app: app, entry: entry) }
             Divider()
             Button("Delete", role: .destructive) { app.delete([entry.id]) }

@@ -87,25 +87,62 @@ private func silence(_ seconds: Double) -> [Float] { [Float](repeating: 0.0003, 
 }
 
 @Suite struct LiveTextTests {
-    @Test func agreedWordsSettle() {
+    @Test func wordsShowOnceTwoGuessesAgree() {
         var live = LiveText()
         live.update("Привет как")
-        #expect(live.stable.isEmpty)
+        #expect(live.isEmpty)
         live.update("Привет, как дела")
-        #expect(live.stable == "Привет, как")
-        #expect(live.tentative == "дела")
+        #expect(live.full == "Привет, как")
         live.commit("Привет, как дела?")
         live.update("Hello")
+        live.update("Hello there")
         #expect(live.full == "Привет, как дела? Hello")
     }
 
-    @Test func aShorterGuessDropsWords() {
+    @Test func scriptsWithoutSpacesGrowLetterByLetter() {
         var live = LiveText()
-        live.update("one two three")
-        live.update("one two")
-        #expect(live.full == "one two")
-        live.update("")
-        #expect(live.isEmpty)
+        live.update("今日は天")
+        live.update("今日は天気が")
+        #expect(live.full == "今日は天")
+        live.commit("今日は天気がいい。")
+        live.update("散歩 with Tom")
+        live.update("散歩 with Tom")
+        #expect(live.full == "今日は天気がいい。散歩 with Tom")
+    }
+
+    @Test func oneOddGuessChangesNothing() {
+        var live = LiveText()
+        live.update("one two three four")
+        live.update("one two three four")
+        live.update("won too")
+        #expect(live.full == "one two three four")
+        live.update("one two three four five")
+        #expect(live.full == "one two three four")
+        live.update("one two free for")
+        live.update("one two free for all")
+        #expect(live.full == "one two free for", "two in a row do")
+    }
+}
+
+@Suite struct ForeignWordTests {
+    @Test func aTranslationLeavesTheAlphabet() {
+        let said = "Мне нужно сделать deploy на production и проверить pull request."
+        #expect(ForeignWords.leavesAlphabet(of: said, in: "I need to deploy to production and check the pull request."))
+        #expect(!ForeignWords.leavesAlphabet(of: said, in: "Надо сделать deploy на production, проверить pull request"))
+        #expect(!ForeignWords.leavesAlphabet(of: "Größe über alles", in: "Die Größe zählt"))
+    }
+
+    @Test(arguments: [
+        ("Мне нужно сделать Deploy na production", "Мне нужно сделать деплой на production.", "Мне нужно сделать Deploy на production."),
+        ("Я написал email", "Я написал имейл, вчера.", "Я написал email, вчера."),
+        ("обновить backend потому что", "Надо обновить бэкенд, потому что", "Надо обновить backend, потому что"),
+        // Another word altogether, and text that needs nothing.
+        ("Это good", "Это хорошо", "Это хорошо"),
+        ("Wir haben ein Meeting", "Wir haben ein Treffen", "Wir haben ein Treffen"),
+        ("", "Привет", "Привет"),
+        ("Το server", "Το σέρβερ δεν δουλεύει", "Το server δεν δουλεύει"),
+    ]) func keepsWhatWasOnScreen(_ seen: String, _ text: String, _ expected: String) {
+        #expect(ForeignWords.keep(from: seen.split(separator: " ").map(String.init), in: text) == expected)
     }
 }
 

@@ -15,6 +15,8 @@ struct WhisperTokens {
     let start = 50258
     let languageCount: Int
     let suppressed: [Int]
+    /// Tokens that begin a word in Latin letters. Not the shortest: "na" and "to" are words in many alphabets.
+    let latinWordStarts: [Int]
 
     var transcribe: Int { start + languageCount + 2 }
     var startOfPrevious: Int { start + languageCount + 4 }
@@ -30,7 +32,13 @@ struct WhisperTokens {
         guard let folder = await ModelStore.tokenizer(for: directory, vocabulary: vocabulary) else {
             throw EngineError.modelIncomplete(directory.lastPathComponent)
         }
-        text = try await AutoTokenizer.from(modelFolder: folder)
+        let text = try await AutoTokenizer.from(modelFolder: folder)
+        self.text = text
+        // In the vocabulary a space is written Ġ; letters of other alphabets are bytes, none of them a–z alone.
+        latinWordStarts = (0..<endOfText).filter { id in
+            guard let word = text.convertIdToToken(id), word.first == "Ġ", word.count > 3 else { return false }
+            return word.dropFirst().allSatisfy { $0.isASCII && $0.isLetter }
+        }
         struct Generation: Decodable { let suppress_tokens: [Int]? }
         let generation = (try? Data(contentsOf: directory.appending(path: "generation_config.json")))
             .flatMap { try? JSONDecoder().decode(Generation.self, from: $0) }
@@ -50,6 +58,14 @@ struct WhisperTokens {
     func language(forToken token: Int) -> String? {
         let index = token - start - 1
         return (0..<languageCount).contains(index) ? Self.languages[index] : nil
+    }
+
+    /// Whether the language is written in letters other than Latin ones.
+    func hasOwnAlphabet(_ token: Int) -> Bool {
+        guard let code = language(forToken: token),
+            let script = Locale.Language(identifier: Locale.Language(identifier: code).maximalIdentifier).script
+        else { return false }
+        return script != .latin
     }
 
     func decode(_ tokens: [Int]) -> String { text.decode(tokens: tokens.filter { $0 < endOfText }) }

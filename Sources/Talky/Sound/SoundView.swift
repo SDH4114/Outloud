@@ -122,6 +122,12 @@ private struct RecordingRow: View {
             Text(recording.date, format: .dateTime.day().month(.wide).hour().minute())
             Spacer()
             Text(SoundClock.text(Int(recording.seconds * Double(SoundSource.rate)), decimals: 0)).monospacedDigit().foregroundStyle(.secondary)
+            if isHovered {
+                Button("Export a copy…", systemImage: "square.and.arrow.up") { app.exportCopy(of: recording.url) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Export a copy…")
+                Button("Move to Trash", systemImage: "trash") { app.sound.trash(recording) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Move to Trash")
+            }
             Menu("More", systemImage: "ellipsis") { actions }
                 .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
         }
@@ -141,6 +147,7 @@ private struct RecordingRow: View {
             app.files.add([recording.url])
             app.show(.files)
         }
+        Button("Export a copy…", systemImage: "square.and.arrow.up") { app.exportCopy(of: recording.url) }
         Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([recording.url]) }
         Divider()
         Button("Move to Trash", systemImage: "trash", role: .destructive) { app.sound.trash(recording) }
@@ -154,8 +161,23 @@ private struct RecordingView: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            Text(SoundClock.text(Int(desk.recorded * Double(SoundSource.rate))))
-                .font(.system(size: 56, weight: .medium, design: .rounded)).monospacedDigit()
+            VStack(spacing: 8) {
+                Text(SoundClock.text(Int(desk.recorded * Double(SoundSource.rate))))
+                    .font(.system(size: 56, weight: .medium, design: .rounded))
+                if let place = desk.recordsInto {
+                    Group {
+                        if !place.isEmpty {
+                            Text("Replaces \(SoundClock.text(place.lowerBound)) – \(SoundClock.text(place.upperBound)), \(SoundClock.text(place.count)) long")
+                        } else if place.lowerBound == desk.edit.count {
+                            Text("Goes on at the end")
+                        } else {
+                            Text("Goes in at \(SoundClock.text(place.lowerBound))")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
             GeometryReader { space in
                 Waveform(levels: Array(desk.levels.suffix(Int(space.size.width / 5))), width: 3, spacing: 2)
             }
@@ -165,6 +187,13 @@ private struct RecordingView: View {
                 HStack(spacing: 6) {
                     KeyCap("R")
                     Text("finishes the recording")
+                    Button { desk.cancelRecording() } label: {
+                        HStack(spacing: 6) {
+                            KeyCap("Esc")
+                            Text("throws it away")
+                        }
+                    }
+                    .buttonStyle(.plain).padding(.leading, 12)
                 }
                 .font(.callout).foregroundStyle(.secondary)
             }
@@ -250,6 +279,23 @@ private struct ToolRow: View {
 
     var body: some View {
         HStack(spacing: isCompact ? 6 : 12) {
+            HStack(spacing: 0) {
+                ToolButton(desk: desk, command: .record, isCompact: isCompact)
+                Menu {
+                    ForEach([SoundCommand.record, .recordAtEnd, .addFile, .addFileAtEnd], id: \.self) { command in
+                        if command == .addFile { Divider() }
+                        Button("\(command == .record ? SoundCommand.record.title(in: desk) : command.title)  \(command.keys[0].label)", systemImage: command.symbol) {
+                            desk.perform(command)
+                        }
+                    }
+                } label: {
+                    ToolLabel(title: String(localized: "Add"), symbol: "plus", isCompact: isCompact)
+                }
+                .menuStyle(.button).buttonStyle(PressableStyle()).menuIndicator(.hidden)
+                .help("Record or add a file, here or at the end").accessibilityLabel("Add")
+            }
+            .background(.background.secondary.opacity(0.6), in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
             ForEach(Self.groups, id: \.self) { group in
                 HStack(spacing: 0) {
                     ForEach(group, id: \.self) { ToolButton(desk: desk, command: $0, isCompact: isCompact) }
@@ -269,11 +315,12 @@ private struct ToolButton: View {
 
     var body: some View {
         Button { desk.perform(command) } label: {
-            VStack(spacing: 5) {
-                Image(systemName: command.symbol).font(.system(size: 15, weight: .medium)).frame(height: 18)
-                if !isCompact { Text(command.title).font(.caption).lineLimit(1).fixedSize() }
+            ZStack {
+                // Both names take up room, so that nothing jumps when one replaces the other.
+                if command == .record { ToolLabel(title: SoundCommand.recordOver, symbol: "", isCompact: isCompact).hidden() }
+                ToolLabel(title: command.title(in: desk), symbol: command.symbol, isCompact: isCompact)
             }
-            .padding(.horizontal, isCompact ? 10 : 11).frame(minWidth: isCompact ? 38 : 60).frame(height: isCompact ? 36 : 52)
+            .foregroundStyle(command == .record ? AnyShapeStyle(Color.voice) : AnyShapeStyle(.primary))
             .background(.primary.opacity(isHovered && desk.can(command) ? 0.08 : 0), in: .rect(cornerRadius: 12))
             .contentShape(.rect)
         }
@@ -282,8 +329,29 @@ private struct ToolButton: View {
         .opacity(desk.can(command) ? 1 : 0.35)
         .onHover { isHovered = $0 }
         .help(command.help)
-        .accessibilityLabel(command.title)
+        .accessibilityLabel(command.title(in: desk))
     }
+}
+
+private struct ToolLabel: View {
+    let title: String
+    let symbol: String
+    let isCompact: Bool
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .medium)).frame(height: 18)
+            if !isCompact { Text(title).font(.caption).lineLimit(1).fixedSize() }
+        }
+        .padding(.horizontal, 8).frame(minWidth: isCompact ? 36 : 54).frame(height: isCompact ? 36 : 52)
+        .contentShape(.rect)
+    }
+}
+
+private extension SoundCommand {
+    static var recordOver: String { String(localized: "Re-record") }
+    /// Recording with something selected replaces it.
+    func title(in desk: SoundDesk) -> String { self == .record && desk.selection != nil ? Self.recordOver : title }
 }
 
 private struct Transport: View {
@@ -314,7 +382,6 @@ private struct Transport: View {
                     Text(Self.name(desk.speed)).monospacedDigit()
                 }
                 .menuStyle(.button).buttonStyle(.bordered).fixedSize().help("Speed ([ and ])")
-                CommandButton(desk: desk, command: .record).labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).foregroundStyle(Color.voice)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -354,7 +421,7 @@ private struct ShortcutSheet: View {
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
             }
             HStack(alignment: .top, spacing: 36) {
-                ForEach([0..<2, 2..<4, 4..<6], id: \.self) { column in
+                ForEach([0..<2, 2..<4, 4..<7], id: \.self) { column in
                     VStack(alignment: .leading, spacing: 22) {
                         ForEach(column, id: \.self) { group(SoundCommand.groups[$0]) }
                     }

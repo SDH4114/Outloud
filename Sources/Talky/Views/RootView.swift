@@ -4,7 +4,22 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RootView: View {
-    enum Place: String { case all, dictations, files, inbox, sound, words, styles, models, general, advanced, assistant, about }
+    enum Place: String {
+        /// The history, whole or filtered.
+        case all, dictations, files, inbox
+        case sound, words, models
+        /// The settings most people need, and the pages behind them.
+        case settings, shortcuts, talking, text, assistant, app
+
+        /// Its row in the sidebar.
+        var section: Place {
+            switch self {
+            case .dictations, .files, .inbox: .all
+            case .shortcuts, .talking, .text, .assistant, .app: .settings
+            default: self
+            }
+        }
+    }
 
     @Bindable var app: AppModel
     @State private var isTargeted = false
@@ -25,34 +40,19 @@ struct RootView: View {
 
     private var main: some View {
         NavigationSplitView {
-            List(selection: $app.place) {
-                Section("Said") {
-                    Label("Everything", systemImage: "text.quote").tag(Place.all)
-                    Label("Dictations", systemImage: "mic").tag(Place.dictations)
-                    Label("Files", systemImage: "film").tag(Place.files)
-                    Label("Inbox", systemImage: "tray").tag(Place.inbox)
-                }
-                Section("Listen and edit") {
-                    Label("Sound", systemImage: "waveform").tag(Place.sound)
-                }
-                Section("How it’s written") {
-                    Label("Words", systemImage: "character.book.closed").tag(Place.words)
-                    Label("Styles", systemImage: "paintbrush.pointed").tag(Place.styles)
-                    Label("Models", systemImage: "shippingbox").tag(Place.models)
-                }
-                Section("Settings") {
-                    Label("General", systemImage: "gearshape").tag(Place.general)
-                    Label("Advanced", systemImage: "slider.horizontal.3").tag(Place.advanced)
-                    Label("Assistant", systemImage: "wand.and.sparkles").tag(Place.assistant)
-                    Label("About", systemImage: "info.circle").tag(Place.about)
-                }
+            List(selection: Binding { app.place?.section } set: { app.place = $0 }) {
+                Label("History", systemImage: "text.quote").tag(Place.all)
+                Label("Sound", systemImage: "waveform").tag(Place.sound)
+                Label("Words", systemImage: "character.book.closed").tag(Place.words)
+                Label("Models", systemImage: "shippingbox").tag(Place.models)
+                Label("Settings", systemImage: "gearshape").tag(Place.settings)
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 260)
             .onChange(of: app.place) { app.open = nil }
         } detail: {
             detail
                 .toolbar {
-                    if app.open == nil, app.place != .sound {
+                    if app.open == nil, (app.place ?? .all).section == .all {
                         ToolbarItem { Button("Transcribe a file", systemImage: "plus") { picksFiles = true } }
                     }
                 }
@@ -76,15 +76,16 @@ struct RootView: View {
         } else {
             switch app.place ?? .all {
             case .all, .dictations, .files, .inbox:
-                LibraryView(app: app, place: app.place ?? .all) { picksFiles = true }.id(app.place)
+                LibraryView(app: app, place: app.place ?? .all) { picksFiles = true }
             case .sound: SoundView(app: app)
             case .words: WordsView(app: app)
-            case .styles: StylesView(app: app)
             case .models: ModelsView(app: app)
-            case .general: GeneralSettings(app: app)
-            case .advanced: AdvancedSettings(app: app)
+            case .settings: MainSettings(app: app)
+            case .shortcuts: ShortcutSettings(app: app)
+            case .talking: TalkingSettings(app: app)
+            case .text: TextSettings(app: app)
             case .assistant: AssistantSettings(app: app)
-            case .about: AboutSettings(app: app)
+            case .app: AppSettings(app: app)
             }
         }
     }

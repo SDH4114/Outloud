@@ -11,14 +11,7 @@ struct ModelsView: View {
     @State private var asksForRepository = false
     @State private var repository = ""
 
-    enum Order: Equatable { case best, language(String), speed, size }
-
-    /// Languages show up as they are spoken.
-    private var languages: [String] {
-        var codes = app.spoken.map(\.code)
-        for code in app.preferences.languages where !codes.contains(code) { codes.append(code) }
-        return Array(codes.prefix(4))
-    }
+    enum Order: Equatable { case best, accuracy, speed, size }
 
     private var isFiltering: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -34,8 +27,9 @@ struct ModelsView: View {
     /// Smaller comes first. What was never measured goes last.
     private func rank(_ model: SpeechModel) -> Double {
         switch order {
-        case .best: model.averageError(in: languages)
-        case .language(let code): model.errors[code] ?? .infinity
+        // The recommended one, then by accuracy.
+        case .best: model == .standard ? 0 : model.errors ?? .infinity
+        case .accuracy: model.errors ?? .infinity
         case .speed: model.speed == 0 ? .infinity : -model.speed
         case .size: Double(model.megabytes)
         }
@@ -105,8 +99,8 @@ struct ModelsView: View {
         HStack(spacing: ModelRow.spacing) {
             Text(title).textCase(.uppercase).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, ModelRow.markWidth + 12)
             if showsHeads {
-                ForEach(languages, id: \.self) { code in head(Text(verbatim: code.uppercased()), .language(code), ModelRow.gradeWidth).help(languageName(code)) }
-                head(Text("Speed"), .speed, ModelRow.speedWidth)
+                head(Text("Accuracy"), .accuracy, ModelRow.barsWidth)
+                head(Text("Speed"), .speed, ModelRow.barsWidth)
                 head(Text("Size"), .size, ModelRow.sizeWidth)
                 Legend().frame(width: ModelRow.actionWidth)
             }
@@ -117,7 +111,7 @@ struct ModelsView: View {
             Text(isFiltering ? "Nothing matches" : "Nothing yet. Download one below.")
                 .foregroundStyle(.secondary).padding(.vertical, 10).frame(maxWidth: .infinity)
         }
-        ForEach(models) { model in ModelRow(app: app, model: model, languages: languages) { deleting = model } }
+        ForEach(models) { model in ModelRow(app: app, model: model) { deleting = model } }
     }
 
     /// A column's name sorts by it; once more goes back to the best first.
@@ -138,7 +132,7 @@ private struct SpokenLanguages: View {
 
     var body: some View {
         if app.spoken.isEmpty {
-            Text("Your languages will appear here, with a mark for each model, once you’ve dictated a few times.")
+            Text("The languages you speak will appear here once you’ve dictated a few times.")
                 .font(.callout).foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -167,11 +161,10 @@ private struct SpokenLanguages: View {
 
 private struct ModelRow: View {
     static let spacing: CGFloat = 10
-    static let markWidth: CGFloat = 24, gradeWidth: CGFloat = 38, speedWidth: CGFloat = 82, sizeWidth: CGFloat = 66, actionWidth: CGFloat = 24
+    static let markWidth: CGFloat = 24, barsWidth: CGFloat = 82, sizeWidth: CGFloat = 66, actionWidth: CGFloat = 24
 
     let app: AppModel
     let model: SpeechModel
-    let languages: [String]
     let delete: () -> Void
     @State private var isHovered = false
 
@@ -194,8 +187,8 @@ private struct ModelRow: View {
                 line.font(.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(languages, id: \.self) { code in GradeMark(language: code, errors: model.errors[code]).frame(width: Self.gradeWidth) }
-            SpeedBars(speed: model.speed).frame(width: Self.speedWidth)
+            Bars(level: model.accuracyLevel, name: "Accuracy").frame(width: Self.barsWidth)
+            Bars(level: model.speedLevel, name: "Speed").frame(width: Self.barsWidth)
             Text(verbatim: model.size).font(.callout).foregroundStyle(.secondary).monospacedDigit().frame(width: Self.sizeWidth)
             action.frame(width: Self.actionWidth)
         }
@@ -261,51 +254,23 @@ private struct ModelRow: View {
     }
 }
 
-/// A–F, the better the bolder.
-private struct GradeMark: View {
-    let language: String
-    let errors: Double?
+/// One to five; the more the better.
+private struct Bars: View {
+    let level: Int?
+    let name: LocalizedStringKey
 
     var body: some View {
-        if let errors {
-            let letter = Grade.letter(errors: errors)
-            let shape = RoundedRectangle(cornerRadius: 7)
-            Text(verbatim: letter)
-                .font(.system(.callout, design: .rounded, weight: .bold))
-                .foregroundStyle(letter.hasPrefix("A") ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
-                .frame(width: 34, height: 25)
-                .background {
-                    switch letter.first {
-                    case "A": shape.fill(.primary)
-                    case "B": shape.fill(.quaternary)
-                    case "C": shape.strokeBorder(.tertiary, lineWidth: 1.5)
-                    case "D": shape.strokeBorder(.tertiary, style: .init(lineWidth: 1.5, dash: [3, 3]))
-                    default: EmptyView()
-                    }
-                }
-                .help("\(languageName(language)): \(max(0, Int((100 - errors).rounded())))% of words right")
-        } else {
-            Text(verbatim: "—").foregroundStyle(.tertiary).help("\(languageName(language)): not measured")
-        }
-    }
-}
-
-private struct SpeedBars: View {
-    let speed: Double
-    private var level: Int { [5, 9, 20, 45].count { speed >= $0 } }
-
-    var body: some View {
-        if speed > 0 {
+        if let level {
             HStack(alignment: .bottom, spacing: 2.5) {
-                ForEach(1...4, id: \.self) { i in
+                ForEach(1...5, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 1.5).fill(i <= level ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
-                        .frame(width: 4, height: 3 + CGFloat(i) * 3.5)
+                        .frame(width: 4, height: 3 + CGFloat(i) * 2.8)
                 }
             }
-            .help("\(Int(speed.rounded())) seconds of speech in one second")
-            .accessibilityElement().accessibilityLabel("Speed \(level) of 4")
+            .help("\(level) of 5")
+            .accessibilityElement().accessibilityLabel(name).accessibilityValue("\(level) of 5")
         } else {
-            Text(verbatim: "—").foregroundStyle(.tertiary).help("Speed: not measured")
+            Text(verbatim: "—").foregroundStyle(.tertiary).help("Not measured")
         }
     }
 }
@@ -319,15 +284,7 @@ private struct Legend: View {
             .popover(isPresented: $isOpen, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Accuracy").font(.headline)
-                    Text("The share of words written correctly in 12 public test recordings per language.").foregroundStyle(.secondary)
-                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-                        ForEach([("A", "92.5%"), ("B", "82%"), ("C", "73%"), ("D", "65%")], id: \.0) { letter, share in
-                            GridRow {
-                                Text(verbatim: letter).fontWeight(.bold)
-                                Text("from \(share)").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    Text("How few mistakes a model makes in recordings in several languages. Every model does better in widely spoken languages; for rarer ones take a more accurate model.").foregroundStyle(.secondary)
                     Text("Speed").font(.headline).padding(.top, 4)
                     Text("Measured on a MacBook Pro M3 Pro on battery. A dash means it was never measured.").foregroundStyle(.secondary)
                 }
@@ -337,12 +294,8 @@ private struct Legend: View {
 }
 
 extension SpeechModel {
-    /// Over `languages` where any was measured, otherwise over all that were.
-    func averageError(in languages: [String]) -> Double {
-        let own = languages.compactMap { errors[$0] }
-        let used = own.isEmpty ? Array(errors.values) : own
-        return used.isEmpty ? .infinity : used.reduce(0, +) / Double(used.count)
-    }
+    var accuracyLevel: Int? { errors.map { errors in 1 + [45, 35, 22, 15].count { errors <= $0 } } }
+    var speedLevel: Int? { speed == 0 ? nil : 1 + [9, 20, 45, 60].count { speed >= $0 } }
     var size: String { megabytes == 0 ? "—" : Int64(megabytes * 1_000_000).formatted(.byteCount(style: .file)) }
 }
 

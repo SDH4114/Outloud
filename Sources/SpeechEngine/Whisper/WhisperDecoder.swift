@@ -29,6 +29,8 @@ struct WhisperDecoder {
         var prompt: [Int] = []
         var timestamps = false
         var temperature: Float = 0
+        /// How far words in Latin letters are favoured, in logits, where the language has an alphabet of its own.
+        var foreign: Float = 0
     }
 
     /// `audio` is the encoder's output, `[batch, positions, state]`.
@@ -58,7 +60,8 @@ struct WhisperDecoder {
         let prompt = MLXArray(prefix.flatMap { $0 }.map(Int32.init), [batch, prefixCount])
         let hidden = network.decoder(prompt, offset: 0, past: &past, audio: audioKV)
 
-        let rules = SamplingRules(tokens: tokens, vocabulary: network.dimensions.vocabulary, options: options)
+        let own = languageTokens.map { tokens.hasOwnAlphabet($0) }
+        let rules = SamplingRules(tokens: tokens, vocabulary: network.dimensions.vocabulary, options: options, ownAlphabet: own)
         var state = rules.start(batch: batch)
         var next = rules.pick(network.decoder.logits(hidden[0..., -1]), &state, first: true)
         asyncEval([next.token, next.logProbability])
@@ -173,8 +176,17 @@ private struct SamplingRules {
     let atStart: MLXArray
     let isTimestamp: MLXArray
     let blocked = MLXArray(-Float.infinity)
+    /// What each token gains in each window, `[batch, vocabulary]`.
+    let gain: MLXArray?
 
-    init(tokens: WhisperTokens, vocabulary: Int, options: WhisperDecoder.Options) {
+    init(tokens: WhisperTokens, vocabulary: Int, options: WhisperDecoder.Options, ownAlphabet: [Bool]) {
+        if options.foreign > 0, ownAlphabet.contains(true) {
+            var words = [Float](repeating: 0, count: vocabulary)
+            for id in tokens.latinWordStarts { words[id] = options.foreign }
+            gain = MLXArray(ownAlphabet.map { $0 ? Float(1) : 0 }, [ownAlphabet.count, 1]) * MLXArray(words)
+        } else {
+            gain = nil
+        }
         timestamps = options.timestamps
         temperature = options.temperature
         end = MLXArray(Int32(tokens.endOfText))
@@ -224,7 +236,9 @@ private struct SamplingRules {
             let word = which(isTimestamp, blocked, logs).max(axis: -1)
             logits = which((time .> word).expandedDimensions(axis: 1) .&& .!isTimestamp, blocked, logits)
         }
+        // The likelihood stays the model's own.
         let logs = logSoftmax(logits, axis: -1)
+        if let gain { logits = logits + gain }
         var token = (temperature > 0 ? categorical(logits / temperature) : argMax(logits, axis: -1)).asType(.int32)
         token = which(state.done, end, token)
         let probability = which(

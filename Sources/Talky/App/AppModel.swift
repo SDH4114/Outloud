@@ -3,6 +3,7 @@ import AVFoundation
 import SpeechCore
 import SpeechEngine
 import Observation
+import UniformTypeIdentifiers
 import os
 
 /// Timings, never what was said: log show --predicate 'subsystem == "com.amikolabs.talky"' --info
@@ -27,9 +28,13 @@ final class AppModel {
             if preferences.theme != oldValue.theme { applyTheme() }
             if preferences.unloadsAfter != oldValue.unloadsAfter { engineIsIdle() }
             if preferences.model != oldValue.model { Task { await warmUp() } }
+            if preferences.heard != oldValue.heard { spoken = LanguageUse.of(preferences.heard) }
         }
     }
-    private(set) var history: History { didSet { spoken = LanguageUse.of(history.entries) } }
+    private(set) var history: History
+    /// What was just deleted, for as long as it can be taken back.
+    private(set) var deleted: [HistoryEntry] = []
+    @ObservationIgnored private var forget: Task<Void, Never>?
     /// The languages dictated so far, the most used first.
     private(set) var spoken: [LanguageUse] = []
     private var states: [String: ModelState] = [:]
@@ -69,10 +74,23 @@ final class AppModel {
 
     init() {
         Preferences.moveIn(to: Self.folder)
-        let preferences = Preferences.load()
+        var preferences = Preferences.load()
+        let file = Self.folder.appending(path: "history.json")
+        var history = History(url: file)
+        // Before there was a limit, the history itself was counted.
+        if preferences.heard.isEmpty, !history.entries.isEmpty {
+            for entry in history.entries { LanguageUse.count(entry, in: &preferences.heard) }
+            preferences.save()
+        }
         self.preferences = preferences
-        history = History(url: Self.folder.appending(path: "history.json"))
-        spoken = LanguageUse.of(history.entries)
+        spoken = LanguageUse.of(preferences.heard)
+        // More than the limit can only be from before there was one. Nobody agreed to losing that, so a copy stays.
+        let old = history.excess(preferences.keepsLast)
+        let copy = Self.folder.appending(path: "history-before-limit.json")
+        if !old.isEmpty, FileManager.default.fileExists(atPath: copy.path) || (try? FileManager.default.copyItem(at: file, to: copy)) != nil {
+            try? history.remove(old)
+        }
+        self.history = history
         dictation = Dictation(app: self)
         files = FileQueue(app: self)
         sound = SoundDesk(app: self)
@@ -88,6 +106,7 @@ final class AppModel {
         applyTheme()
         if let project = preferences.project { _ = projectWords.words(for: project) }
         Task { await findModels() }
+        Task { await findTranslations() }
         Task { await watchPermissions() }
         #if TRIAL
             Trial.listen(self)
@@ -156,16 +175,61 @@ final class AppModel {
         if !word.isEmpty, !preferences.words.contains(word) { preferences.words.append(word) }
     }
 
-    // MARK: - History
+    private var targets: [String] = []
 
-    /// Languages this person can be expected to speak: those dictated before, the Mac's own, and English.
-    var familiarLanguages: [String] {
-        let own = Locale.preferredLanguages.compactMap { Locale(identifier: $0).language.languageCode?.identifier }
-        return Array(Set(spoken.map(\.code) + own + ["en"]))
+    /// Languages to translate into, by name.
+    var translations: [String] {
+        guard let chosen = preferences.translateTo, !targets.contains(chosen) else { return targets }
+        return (targets + [chosen]).sorted { languageName($0) < languageName($1) }
     }
 
-    func record(_ entry: HistoryEntry) { attempt { try history.add(entry) } }
-    func delete(_ ids: Set<UUID>) { attempt { try history.remove(ids) } }
+    func findTranslations() async { targets = await Translator.targets(with: Assistant(preferences)) }
+
+    // MARK: - History
+
+    /// Languages this person can be expected to speak: those dictated before and the Mac's own.
+    var familiarLanguages: [String] {
+        let own = Locale.preferredLanguages.compactMap { Locale(identifier: $0).language.languageCode?.identifier }
+        return Array(Set(spoken.map(\.code) + own))
+    }
+
+    func record(_ entry: HistoryEntry) {
+        attempt { try history.add(entry, limit: preferences.keepsLast) }
+        LanguageUse.count(entry, in: &preferences.heard)
+    }
+
+    /// Deletes at once, and can be taken back for a few seconds.
+    func delete(_ ids: Set<UUID>) {
+        let gone = history.entries.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        attempt { try history.remove(ids) }
+        if let open, ids.contains(open) { self.open = nil }
+        // Several deleted in a row come back together.
+        deleted += gone
+        forget?.cancel()
+        forget = Task {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { deleted = [] }
+        }
+    }
+
+    func undelete() {
+        forget?.cancel()
+        attempt { try history.restore(deleted) }
+        deleted = []
+    }
+
+    /// Changes how much is kept, forgetting what is over at once.
+    func keepLast(_ limit: Int?) {
+        preferences.keepsLast = limit
+        let old = history.excess(limit)
+        if !old.isEmpty { attempt { try history.remove(old) } }
+    }
+
+    func deleteHistory() {
+        deleted = []
+        attempt { try history.remove(Set(history.entries.map(\.id))) }
+    }
 
     private func attempt(_ change: () throws -> Void) {
         do { try change() } catch { alert = String(localized: "History couldn’t be saved: \(error.localizedDescription)") }
@@ -353,6 +417,49 @@ final class AppModel {
         if let file = entry.file { return file }
         alert = String(localized: "“\(entry.source ?? "")” can’t be found. It may have been deleted, or its disk isn’t connected.")
         return nil
+    }
+
+    // MARK: - Exporting
+
+    func export(_ entry: HistoryEntry, as format: ExportFormat) {
+        let name = entry.kind == .file ? ((entry.source ?? String(localized: "File")) as NSString).deletingPathExtension
+            : String(localized: "Dictation") + " " + entry.date.formatted(.iso8601.year().month().day())
+        let text = format == .text ? entry.output ?? SubtitleWriter.paragraphs(entry.transcript) : SubtitleWriter.render(entry.transcript, as: format)
+        save(as: name + "." + (format == .timestamped ? "txt" : format.rawValue)) { try Data(text.utf8).write(to: $0, options: .atomic) }
+    }
+
+    func exportOriginal(of entry: HistoryEntry) {
+        if let file = original(of: entry) { exportCopy(of: file) }
+    }
+
+    func exportCopy(of file: URL) {
+        save(as: file.lastPathComponent) { try Self.copy(file, to: $0) }
+    }
+
+    /// Replaces what is at `target` only once the copy is complete, and never a file with itself.
+    nonisolated static func copy(_ file: URL, to target: URL) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: target.path(percentEncoded: false)) else { return try files.copyItem(at: file, to: target) }
+        let id = URLResourceKey.fileResourceIdentifierKey
+        let (a, b) = (try file.resourceValues(forKeys: [id]), try target.resourceValues(forKeys: [id]))
+        if a.fileResourceIdentifier?.isEqual(b.fileResourceIdentifier) == true { return }
+        let folder = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
+        defer { try? files.removeItem(at: folder) }
+        let copy = folder.appending(path: target.lastPathComponent)
+        try files.copyItem(at: file, to: copy)
+        _ = try files.replaceItemAt(target, withItemAt: copy)
+    }
+
+    private func save(as name: String, _ write: @escaping @Sendable (URL) throws -> Void) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        if let type = UTType(filenameExtension: (name as NSString).pathExtension) { panel.allowedContentTypes = [type] }
+        Task {
+            guard await SoundDesk.ask(panel) == .OK, let url = panel.url else { return }
+            do { try await Task.detached { try write(url) }.value } catch {
+                alert = String(localized: "The file couldn’t be saved: \(error.localizedDescription)")
+            }
+        }
     }
 
     func editOriginal(of entry: HistoryEntry) {

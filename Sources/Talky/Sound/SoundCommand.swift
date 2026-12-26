@@ -10,6 +10,7 @@ enum SoundCommand: CaseIterable {
     case cut, copy, paste, duplicate, undo, redo
     case zoomIn, zoomOut, zoomToSelection, zoomToFit
     case open, export, transcribe, help
+    case recordAtEnd, addFile, addFileAtEnd
 
     struct Key: Hashable {
         let name: String
@@ -80,6 +81,9 @@ enum SoundCommand: CaseIterable {
         case .export: [.init("S", command: true)]
         case .transcribe: [.init("↩", command: true)]
         case .help: [.init("H")]
+        case .recordAtEnd: [.init("R", shift: true)]
+        case .addFile: [.init("A")]
+        case .addFileAtEnd: [.init("A", shift: true)]
         }
     }
 
@@ -125,13 +129,16 @@ enum SoundCommand: CaseIterable {
         case .export: String(localized: "Export")
         case .transcribe: String(localized: "Get the text")
         case .help: String(localized: "Shortcuts")
+        case .recordAtEnd: String(localized: "Record at the end")
+        case .addFile: String(localized: "Add a file here")
+        case .addFileAtEnd: String(localized: "Add a file at the end")
         }
     }
 
     /// More than the title says, for tooltips.
     private var detail: String? {
         switch self {
-        case .record: String(localized: "Records the microphone at the playhead, without recognising anything")
+        case .record: String(localized: "Records over the selection, or adds at the playhead when nothing is selected")
         case .keep: String(localized: "Keeps only what’s selected")
         case .louder: String(localized: "2 dB louder")
         case .quieter: String(localized: "2 dB quieter")
@@ -173,6 +180,8 @@ enum SoundCommand: CaseIterable {
         case .export: "square.and.arrow.up"
         case .transcribe: "text.quote"
         case .help: "keyboard"
+        case .recordAtEnd: "record.circle"
+        case .addFile, .addFileAtEnd: "waveform.badge.plus"
         default: "play.fill"
         }
     }
@@ -191,7 +200,8 @@ enum SoundCommand: CaseIterable {
         ("Edits", [.delete, .keep, .silence, .cut, .copy, .paste, .duplicate, .undo, .redo]),
         ("Volume", [.louder, .quieter, .normalise, .fadeIn, .fadeOut, .shortenPauses]),
         ("View", [.zoomIn, .zoomOut, .zoomToSelection, .zoomToFit]),
-        ("File", [.open, .record, .export, .transcribe, .help]),
+        ("Adding", [.record, .recordAtEnd, .addFile, .addFileAtEnd]),
+        ("File", [.open, .export, .transcribe, .help]),
     ]
 
     static let byKey: [Key: SoundCommand] = Dictionary(

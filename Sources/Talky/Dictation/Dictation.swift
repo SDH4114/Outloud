@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import SpeechCore
 import SpeechEngine
 import Observation
@@ -22,7 +23,6 @@ final class Dictation {
     /// and shouldn't make anything flash or beep.
     private(set) var isSettled = false
     private static let settling = Duration.milliseconds(180)
-    private static let firstGuess = AudioChunker.sampleRate * 3 / 2
     static let levelCount = 28
 
     @ObservationIgnored private unowned let app: AppModel
@@ -129,11 +129,10 @@ final class Dictation {
             }
             seen = count
             let pending = recorder.samples(from: doneSamples)
-            // A shorter beginning is often taken for another language.
-            if done.isEmpty, pending.count < Self.firstGuess { continue }
+            guard pending.count >= Int(LiveText.firstGuess * Double(AudioChunker.sampleRate)) else { continue }
             do {
                 if let cut = Self.cut(pending) {
-                    let stretch = try await app.engine.transcribe(Array(pending[..<cut]), options: options)
+                    let stretch = keepingWords(try await app.engine.transcribe(Array(pending[..<cut]), options: options))
                     try Task.checkCancellation()
                     done.append(stretch)
                     doneSamples += cut
@@ -145,6 +144,13 @@ final class Dictation {
                 }
             } catch { return }
         }
+    }
+
+    /// The final reading of the current stretch, with words from other languages spelled as they were on screen.
+    private func keepingWords(_ stretch: Transcript) -> Transcript {
+        var stretch = stretch
+        for i in stretch.segments.indices { stretch.segments[i].text = ForeignWords.keep(from: live.words, in: stretch.segments[i].text) }
+        return stretch
     }
 
     /// Where to end the current stretch: in a pause once there's enough of it, or at the quietest
@@ -184,7 +190,7 @@ final class Dictation {
             guard await app.loadEngine() else { throw EngineError.notLoaded }
             var parts = done
             let rest = Array(samples[min(doneSamples, samples.count)...])
-            if rest.count > 3_200 { parts.append(try await app.engine.transcribe(rest, options: options)) }
+            if rest.count > 3_200 { parts.append(keepingWords(try await app.engine.transcribe(rest, options: options))) }
             try Task.checkCancellation()
             Log.timing.info("Text ready \((ContinuousClock.now - released).description, privacy: .public) after \(samples.count / 16_000) s of speech, \(rest.count / 16_000) s of it left to decode")
 
@@ -206,6 +212,14 @@ final class Dictation {
         } catch {
             notify(error.localizedDescription)
         }
+    }
+
+    /// `nil` when it's too short or too mixed to say.
+    private static func language(of text: String) -> NLLanguage? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let (language, share) = recognizer.languageHypotheses(withMaximum: 1).first, share > 0.6 else { return nil }
+        return language
     }
 
     /// The language most of the text is in.
@@ -230,7 +244,14 @@ final class Dictation {
         }
         if assistant.isOn, let style = app.preferences.styles.first(where: { $0.bundleID == front.bundleID }) {
             do {
-                text = try await assistant.answer(Instructions.restyle(text, style: style.instructions))
+                let styled = try await assistant.answer(Instructions.restyle(text, style: style.instructions))
+                // Small models like to answer in the language of the instructions.
+                let (before, after) = (Self.language(of: text), Self.language(of: styled))
+                if !ForeignWords.leavesAlphabet(of: text, in: styled), before == nil || after == nil || before == after {
+                    text = ForeignWords.keep(from: text.split(separator: " ").map(String.init), in: styled)
+                } else {
+                    problem = String(localized: "Typed without the style, which changed the language")
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

@@ -11,7 +11,7 @@ struct WordsView: View {
         Form {
             Section {
                 HStack {
-                    TextField("Word", text: $word, prompt: Text("A name or a term, like Ghostty or Əliyev")).labelsHidden().onSubmit(add)
+                    TextField("Word", text: $word, prompt: Text("A name or a term")).labelsHidden().onSubmit(add)
                     Button("Add", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 if !app.preferences.words.isEmpty {
@@ -66,55 +66,33 @@ struct WordsView: View {
 }
 
 /// A different way of writing in each app.
-struct StylesView: View {
+struct StylesCard: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        Form {
-            if app.preferences.assistant == .off {
-                Section {
-                    LabeledContent {
-                        Button("Choose an assistant…") { app.show(.assistant) }
-                    } label: {
-                        Text("Styles need an assistant")
-                        Text("It rewrites what you say. Without one, text is typed as you said it.")
+        SettingsCard(title: "Styles") {
+            ForEach($app.preferences.styles) { $style in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        AppIcon(bundleID: style.bundleID)
+                        Text(style.appName).fontWeight(.medium)
+                        Spacer()
+                        Button("Delete", systemImage: "trash") { app.preferences.styles.removeAll { $0.id == style.id } }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
                     }
+                    TextField("Style", text: $style.instructions, prompt: Text("Short and casual, no full stop at the end"), axis: .vertical)
+                        .labelsHidden().lineLimit(2...6)
                 }
             }
-            Section {
-                ForEach($app.preferences.styles) { $style in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            AppIcon(bundleID: style.bundleID)
-                            Text(style.appName).fontWeight(.medium)
-                            Spacer()
-                            Button("Delete", systemImage: "trash") {
-                                app.preferences.styles.removeAll { $0.id == style.id }
-                            }
-                            .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
-                        }
-                        TextField(
-                            "Style", text: $style.instructions, prompt: Text("Short and casual, no full stop at the end"),
-                            axis: .vertical
-                        )
-                        .labelsHidden().lineLimit(2...6)
-                    }
-                    .padding(.vertical, 4)
-                }
+            SettingRow(title: "A style for an app", info: "What you dictate into it is rewritten that way. Open the app first to see it in the list.") {
                 Menu("Add an app", systemImage: "plus") {
                     ForEach(candidates, id: \.bundleIdentifier) { running in
                         Button(running.localizedName ?? "") { add(running) }
                     }
                 }
                 .fixedSize()
-            } header: {
-                Text("Styles")
-            } footer: {
-                Text("Open the app first to see it in the list.")
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Styles")
     }
 
     private var candidates: [NSRunningApplication] {

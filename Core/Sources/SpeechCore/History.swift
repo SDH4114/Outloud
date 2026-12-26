@@ -60,9 +60,25 @@ public struct History: Sendable {
         }
     }
 
-    public mutating func add(_ entry: HistoryEntry) throws {
+    /// Adds `entry` and forgets the oldest ones beyond `limit`; `nil` keeps everything.
+    public mutating func add(_ entry: HistoryEntry, limit: Int? = nil) throws {
         entries.insert(entry, at: 0)
+        entries.removeAll { [old = excess(limit)] in old.contains($0.id) }
         try save()
+    }
+
+    /// Puts deleted entries back where they were.
+    public mutating func restore(_ deleted: [HistoryEntry]) throws {
+        entries = (entries + deleted.filter { entry in !entries.contains { $0.id == entry.id } }).sorted { $0.date > $1.date }
+        try save()
+    }
+
+    /// The entries beyond the newest `limit`. What was said and transcripts of files are counted apart,
+    /// so that ten short dictations don't push out a lecture.
+    public func excess(_ limit: Int?) -> Set<UUID> {
+        guard let limit else { return [] }
+        let files = entries.filter { $0.kind == .file }, said = entries.filter { $0.kind != .file }
+        return Set((files.dropFirst(limit) + said.dropFirst(limit)).map(\.id))
     }
 
     public mutating func remove(_ ids: Set<UUID>) throws {

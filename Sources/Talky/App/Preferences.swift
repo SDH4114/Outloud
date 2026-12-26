@@ -64,6 +64,10 @@ struct Preferences: Codable, Equatable {
     /// Minutes without use after which the model leaves memory; `nil` keeps it.
     var unloadsAfter: Int? = 5
     var theme = Theme.system
+    /// How many dictations, and how many transcripts of files, the history keeps; `nil` is all of them.
+    var keepsLast: Int? = 10
+    /// Words dictated in each language, for the marks on the Models page.
+    var heard: [String: LanguageUse.Count] = [:]
 
     // Assistant
     var assistant = Assistant.off

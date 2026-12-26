@@ -97,6 +97,33 @@ import Testing
         #expect(History(url: url).entries.map(\.text) == ["первая"])
     }
 
+    @Test func onlyTheNewestAreKept() throws {
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var history = History(url: url)
+        try history.add(HistoryEntry(kind: .file, transcript: Transcript(), source: "lecture.mp4", duration: 60), limit: 3)
+        for i in 1...5 { try history.add(entry("\(i)"), limit: 3) }
+        #expect(history.entries.map(\.text) == ["5", "4", "3", ""], "the file is counted apart")
+        #expect(History(url: url).entries.count == 4)
+        #expect(history.excess(1).count == 2 && history.excess(nil).isEmpty && history.excess(0).count == 4)
+        try history.add(entry("6"))
+        #expect(history.entries.count == 5)
+    }
+
+    @Test func deletedOnesComeBackInPlace() throws {
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var history = History(url: url)
+        for i in 1...3 {
+            var new = entry("\(i)")
+            new.date = Date(timeIntervalSince1970: Double(i) * 100)
+            try history.add(new)
+        }
+        let middle = history.entries[1]
+        try history.remove([middle.id])
+        try history.restore([middle])
+        try history.restore([middle])
+        #expect(history.entries.map(\.text) == ["3", "2", "1"])
+    }
+
     @Test func aDamagedFileIsSetAside() throws {
         let folder = url.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -195,9 +222,5 @@ import Testing
 
     @Test func filesAndSilenceDontCount() {
         #expect(LanguageUse.of([said("a b", "de", .file), said("c d", "de", .file), said("", nil), said("", nil)]).isEmpty)
-    }
-
-    @Test func gradesFollowErrors() {
-        #expect([1, 4.2, 5.5, 13.4, 25.2, 30, 67].map(Grade.letter(errors:)) == ["A+", "A", "A−", "B", "C", "D", "F"])
     }
 }

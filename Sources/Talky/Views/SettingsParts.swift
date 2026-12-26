@@ -4,6 +4,8 @@ import SwiftUI
 /// A page of settings: titled cards of rows.
 struct SettingsPage<Content: View>: View {
     let title: LocalizedStringKey
+    /// Leads back to the page this one belongs to.
+    var back: (() -> Void)?
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -14,6 +16,37 @@ struct SettingsPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .navigationTitle(title)
+        .toolbar {
+            if let back {
+                ToolbarItem(placement: .navigation) {
+                    Button("Settings", systemImage: "chevron.left", action: back).help("Back to Settings").keyboardShortcut("[")
+                }
+            }
+        }
+    }
+}
+
+/// Leads to a page with more.
+struct PageRow: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+    let icon: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

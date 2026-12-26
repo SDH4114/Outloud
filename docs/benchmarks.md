@@ -32,7 +32,7 @@ Turbo fp16 gains nothing over turbo 8-bit, so the app doesn't offer it.
 
 ### The figures in the app
 
-All 36 clips again on 25 December, any language allowed, with the language check described below. These are what the Models page shows.
+All 36 clips again on 25 December, any language allowed, with the language check described below. The Models page shows bars from the average of the three languages.
 
 | Model | Size | Median | Speed | WER en | WER ru | WER az |
 |---|---|---|---|---|---|---|
@@ -48,7 +48,35 @@ Medium is no faster than turbo and makes more mistakes; large-v3 is much slower 
 
 ## Live text
 
-Encoding only as much of the window as there is audio: median 270 ms against about 600 ms. Less accurate (ru 6.0%, en 10.1%), so it is used only for text shown while talking.
+Encoding only the audio plus some silence is quicker than a whole window. With 2 s of silence the model often said everything twice and made more mistakes; from 26 December it is 6 s. All 36 clips, then 17 short sentences mixing two languages (13 with English words read by a Russian, German or Spanish voice, 4 spliced from two voices):
+
+| Silence | Median, short sentences | WER ru | WER en | WER, mixed Russian |
+|---|---|---|---|---|
+| 2 s | 139 ms | 6.0% | 10.1% | 33.6% |
+| 4 s | 172 ms | 3.7% | 6.5% | 37.2% |
+| 6 s | 215 ms | 3.7% | 6.5% | 20.4% |
+| 10 s | 287 ms | 4.2% | 6.5% | 21.9% |
+
+`talky-cli live` replays speech at its own pace and counts words that were on screen and then changed. On the 17 sentences:
+
+| | Words rewritten | First text after |
+|---|---|---|
+| Every guess shown, 2 s of silence | 77% | 1.8 s |
+| Every guess shown, 6 s | 54% | 1.8 s |
+| Only what two guesses agree on, 6 s, foreign words favoured | 1% | 1.6 s |
+
+## Foreign words in a sentence
+
+Whisper likes to spell English words in the alphabet of the rest: “деплой” for “deploy”. Favouring tokens that begin a word in Latin letters, in languages with another alphabet (17 sentences, and the 36 clips):
+
+| Logits | WER, mixed Russian | WER ru |
+|---|---|---|
+| 0 | 18.2% | 4.2% |
+| 1.5 | 16.8% | 4.2% |
+| 3 (used) | 10.9% | 4.2% |
+| 4.5 | 12.4% | 6.5% |
+
+Leaving out words of one or two letters gives 10.2%. Two sentences each in Ukrainian, Greek, Japanese, Chinese, Korean, Hindi, Arabic and Hebrew come out the same with and without it. Giving the final decoding the live text as a prompt didn't help, and 5 of 36 clips were taken for another language.
 
 ## Several languages in one recording
 

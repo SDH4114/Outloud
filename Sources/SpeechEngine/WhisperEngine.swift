@@ -15,6 +15,10 @@ public struct DecodeOptions: Sendable {
     public var timestamps: Bool
     /// Encode only as much of the 30 s window as there is audio. Quicker, slightly less accurate.
     public var shortWindow: Bool
+    /// Seconds of silence after the audio in a short window. With 2 the model often said everything twice.
+    public var room = 6.0
+    /// Leaves words from languages in Latin letters as they are, instead of spelling them in the alphabet of the rest.
+    public var foreign: Float = 3
     /// Windows decoded side by side.
     public var batch: Int
 
@@ -113,13 +117,13 @@ public actor WhisperEngine {
         if options.shortWindow {
             // Room after the last word, or the model runs on; whole encoder positions are 320 samples.
             let longest = clips.map(\.count).max() ?? 0
-            window = min(window, (longest + 2 * 16_000 + 319) / 320 * 320)
+            window = min(window, (longest + Int(options.room * 16_000) + 319) / 320 * 320)
         }
         let mel = MelSpectrogram.compute(clips, samples: window, mels: decoder.network.dimensions.mels)
         let audio = decoder.network.encoder(mel)
         let settings = WhisperDecoder.Options(
             languages: options.languages, familiar: options.familiar, prompt: decoder.tokens.promptTokens(options.prompt),
-            timestamps: options.timestamps)
+            timestamps: options.timestamps, foreign: options.foreign)
 
         let rows = try decode(audio, settings, with: decoder)
         return try zip(clips, rows).map { clip, row in

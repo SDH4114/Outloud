@@ -45,6 +45,8 @@ final class SoundDesk {
     /// The last seconds of loudness while recording, newest last, and its length.
     private(set) var levels: [Float] = []
     private(set) var recorded = 0.0
+    /// What the recording replaces, or the place it goes to; `nil` makes a new sound.
+    private(set) var recordsInto: Range<Int>?
 
     private var undone: [Moment] = []
     private var done: [Moment] = []
@@ -86,7 +88,8 @@ final class SoundDesk {
         case .undo: return phase == .ready && canUndo
         case .redo: return phase == .ready && canRedo
         case .paste: return phase == .ready && clipboard != nil
-        case .play where phase == .recording: return true
+        case .play where phase == .recording, .selectNone where phase == .recording: return true
+        case .recordAtEnd, .addFile, .addFileAtEnd: return phase == .ready
         case .delete, .keep, .silence, .cut, .copy, .duplicate, .selectNone, .zoomToSelection: return phase == .ready && selection != nil
         case .export: return phase == .ready && edit.count > 0 && exporting == nil
         default: return phase == .ready && edit.count > 0
@@ -101,6 +104,9 @@ final class SoundDesk {
         switch command {
         case .play: if phase == .recording { finishRecording() } else { togglePlaying() }
         case .record: if phase == .recording { finishRecording() } else { record() }
+        case .recordAtEnd: record(atEnd: true)
+        case .addFile: pickAddition(atEnd: false)
+        case .addFileAtEnd: pickAddition(atEnd: true)
         case .back: seek(playhead - second)
         case .forward: seek(playhead + second)
         case .backABit: seek(playhead - second / 10)
@@ -111,7 +117,7 @@ final class SoundDesk {
         case .slower: setSpeed(Self.speeds.last { $0 < speed } ?? speed)
         case .faster: setSpeed(Self.speeds.first { $0 > speed } ?? speed)
         case .selectAll: select(0..<edit.count)
-        case .selectNone: select(nil)
+        case .selectNone: if phase == .recording { cancelRecording() } else { select(nil) }
         case .selectFrom: select(playhead, max(selection?.upperBound ?? edit.count, playhead))
         case .selectTo: select(min(selection?.lowerBound ?? 0, playhead), playhead)
         case .extendBack: extend(by: -second)
@@ -127,7 +133,10 @@ final class SoundDesk {
             copy()
             remove()
         case .copy: copy()
-        case .paste: clipboard.map(insert)
+        case .paste:
+            // In place of the selection, or at the playhead if that has been moved out of it.
+            let place = selection.flatMap { $0.contains(playhead) ? $0 : nil } ?? playhead..<playhead
+            clipboard.map { insert($0, at: place) }
         case .duplicate:
             guard let selection else { break }
             let end = selection.upperBound
@@ -172,6 +181,21 @@ final class SoundDesk {
                 if plays { self.play() }
             }
         }
+    }
+
+    private func pickAddition(atEnd: Bool) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = RootView.media
+        panel.message = atEnd ? String(localized: "It’s added at the end.") : String(localized: "It’s added at the playhead, \(SoundClock.text(playhead)).")
+        Task { if await Self.ask(panel) == .OK, let url = panel.url { add(url, atEnd: atEnd) } }
+    }
+
+    /// Joins another file to the sound.
+    func add(_ url: URL, atEnd: Bool) {
+        guard phase == .ready else { return }
+        pause()
+        let place = atEnd ? edit.count : playhead
+        load(url) { self.insert(SoundEdit($0), at: place..<place) }
     }
 
     private func load(_ url: URL, _ then: @escaping (SoundSource) -> Void) {
@@ -256,7 +280,7 @@ final class SoundDesk {
         }
     }
 
-    private static func ask(_ panel: NSSavePanel) async -> NSApplication.ModalResponse {
+    static func ask(_ panel: NSSavePanel) async -> NSApplication.ModalResponse {
         if let window = AppDelegate.window { await panel.beginSheetModal(for: window) } else { await panel.begin() }
     }
 
@@ -393,10 +417,9 @@ final class SoundDesk {
         say(String(localized: "Copied \(SoundClock.text(selection.count))"))
     }
 
-    /// Puts sound in place of the selection, or at the playhead if that has been moved out of it.
-    private func insert(_ new: SoundEdit) {
+    /// Puts sound in place of `place` and selects it, ready to be heard.
+    private func insert(_ new: SoundEdit, at place: Range<Int>) {
         pause()
-        let place = selection.flatMap { $0.contains(playhead) ? $0 : nil } ?? playhead..<playhead
         change(edit.replacing(place, with: new), select: place.lowerBound..<place.lowerBound + new.count, playhead: place.lowerBound)
     }
 
@@ -467,10 +490,13 @@ final class SoundDesk {
 
     // MARK: - Recording
 
-    func record() {
+    /// Records over the selection, or adds at the playhead or the end.
+    func record(atEnd: Bool = false) {
         guard phase == .empty || phase == .ready else { return }
         guard canRecord else { return app.askForMicrophone() }
         pause()
+        let place = atEnd ? edit.count..<edit.count : selection ?? playhead..<playhead
+        recordsInto = phase == .empty ? nil : place
         do {
             recording = try SoundRecording(in: Self.folder, microphone: app.preferences.microphone)
         } catch {
@@ -508,17 +534,28 @@ final class SoundDesk {
                 app.alert = String(localized: "The recording couldn’t be saved: \(error.localizedDescription)")
             }
             findRecordings()
-            let isNew = original == nil
-            phase = isNew ? .empty : .ready
+            let place = recordsInto
+            phase = place == nil ? .empty : .ready
             guard recording.seconds > 0 else { return }
             load(recording.url) { sound in
-                if isNew {
+                guard let place else {
                     self.start(SoundEdit(sound), name: recording.url.deletingPathExtension().lastPathComponent, from: recording.url)
-                } else {
-                    self.insert(SoundEdit(sound))
+                    return
                 }
+                self.insert(SoundEdit(sound), at: place)
             }
         }
+    }
+
+    /// Leaves everything as it was. The failed take goes to the Trash.
+    func cancelRecording() {
+        guard let recording else { return }
+        self.recording = nil
+        meter?.cancel()
+        recording.stop()
+        try? FileManager.default.trashItem(at: recording.url, resultingItemURL: nil)
+        phase = recordsInto == nil ? .empty : .ready
+        findRecordings()
     }
 
     func findRecordings() {

@@ -18,7 +18,7 @@ struct TalkyApp: App {
                     Button("Open Sound…", action: openSound).keyboardShortcut("o", modifiers: [.command, .shift])
                 }
                 CommandGroup(replacing: .appSettings) {
-                    Button("Settings…") { app.show(.general) }.keyboardShortcut(",")
+                    Button("Settings…") { app.show(.settings) }.keyboardShortcut(",")
                 }
             }
 
@@ -65,24 +65,18 @@ private struct MenuBarMenu: View {
         Divider()
         Picker("Translate to", selection: $app.preferences.translateTo) {
             Text("Off").tag(String?.none)
-            ForEach(translations, id: \.self) { Text(languageName($0)).tag(String?.some($0)) }
+            ForEach(app.translations, id: \.self) { Text(languageName($0)).tag(String?.some($0)) }
         }
         Picker("Model", selection: Binding { app.preferences.model } set: { app.use($0) }) {
             ForEach(app.models.filter { if case .ready = app.state(of: $0.id) { true } else { false } }) { Text($0.name).tag($0.id) }
         }
         Divider()
         Button("Open Talky") { app.show() }
-        Button("Settings…") { app.show(.general) }
+        Button("Settings…") { app.show(.settings) }
         Divider()
         Button("Quit Talky") { NSApp.terminate(nil) }
     }
 
-    /// A short list for the menu; Settings has them all.
-    private var translations: [String] {
-        var codes = app.familiarLanguages
-        if let chosen = app.preferences.translateTo, !codes.contains(chosen) { codes.append(chosen) }
-        return codes.sorted { languageName($0) < languageName($1) }
-    }
 }
 
 /// Only views can open windows, so the first one to appear lends the app its way of doing it.

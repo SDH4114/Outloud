@@ -89,6 +89,12 @@
                 app.sound.select(ends[0], ends[1])
             case "seek": app.sound.seek(Int((Double(argument) ?? 0) * 48_000))
             case "export": Task { print("exported", await app.sound.export(to: URL(filePath: argument))); fflush(stdout) }
+            case "add": app.sound.add(URL(filePath: argument), atEnd: true)
+            case "delete-first": app.delete(Set(app.history.entries.prefix(1).map(\.id)))
+            case "undelete": app.undelete()
+            case "copy-over":
+                let paths = argument.split(separator: " ").map { URL(filePath: String($0)) }
+                do { try AppModel.copy(paths[0], to: paths[1]); print("copied") } catch { print("copy failed", error) }
             case "sound-state":
                 let desk = app.sound!
                 print("sound", desk.phase, desk.name, "length", desk.edit.seconds, "clips", desk.edit.clips.count, "head", Double(desk.playhead) / 48_000,

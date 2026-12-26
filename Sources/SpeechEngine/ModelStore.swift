@@ -8,12 +8,12 @@ public struct SpeechModel: Identifiable, Hashable, Sendable {
     public let name: String
     public let detail: String
     public let megabytes: Int
-    /// Share of words written wrong, in percent, by language (docs/benchmarks.md). Empty when never measured.
-    public let errors: [String: Double]
+    /// Share of words written wrong, in percent, over the languages measured (docs/benchmarks.md). `nil` when never measured.
+    public let errors: Double?
     /// Seconds of speech written per second on an M3 Pro; zero when never measured.
     public let speed: Double
 
-    public init(id: String, name: String, detail: String, megabytes: Int, errors: [String: Double] = [:], speed: Double = 0) {
+    public init(id: String, name: String, detail: String, megabytes: Int, errors: Double? = nil, speed: Double = 0) {
         self.id = id
         self.name = name
         self.detail = detail
@@ -156,32 +156,32 @@ extension SpeechModel {
         SpeechModel(
             id: "mlx-community/whisper-large-v3-turbo-asr-8bit", name: "Whisper Turbo, precise",
             detail: "Slightly slower, better with less common languages", megabytes: 867,
-            errors: ["en": 6.0, "ru": 4.2, "az": 25.2], speed: 11.3),
+            errors: 11.8, speed: 11.3),
         SpeechModel(
             id: "mlx-community/whisper-large-v3-asr-8bit", name: "Whisper Large v3",
             detail: "The biggest. About as accurate as Turbo, and much slower", megabytes: 1264,
-            errors: ["en": 4.6, "ru": 5.1, "az": 25.2], speed: 6.6),
+            errors: 11.6, speed: 6.6),
         SpeechModel(
             id: "mlx-community/whisper-medium-asr-4bit", name: "Whisper Medium",
             detail: "An older model. Turbo is more accurate at about the same speed", megabytes: 438,
-            errors: ["en": 6.5, "ru": 7.9, "az": 44.3], speed: 10.4),
+            errors: 19.6, speed: 10.4),
         SpeechModel(
             id: "mlx-community/whisper-small-asr-8bit", name: "Whisper Small",
             detail: "Quick and decent in common languages", megabytes: 261,
-            errors: ["en": 7.8, "ru": 13.4, "az": 67.4], speed: 22.0),
+            errors: 29.5, speed: 22.0),
         SpeechModel(
             id: "mlx-community/whisper-base-asr-8bit", name: "Whisper Base",
-            detail: "Text at once, best kept to English", megabytes: 80,
-            errors: ["en": 9.7, "ru": 26.4, "az": 87.8], speed: 50.3),
+            detail: "Text at once, for simple phrases in common languages", megabytes: 80,
+            errors: 41.3, speed: 50.3),
         SpeechModel(
             id: "mlx-community/whisper-tiny-asr-8bit", name: "Whisper Tiny",
-            detail: "The fastest and smallest, for rough notes in English", megabytes: 43,
-            errors: ["en": 13.8, "ru": 32.9, "az": 103.5], speed: 65.9),
+            detail: "The fastest and smallest, for rough notes", megabytes: 43,
+            errors: 50.1, speed: 65.9),
     ]
     public static let standard = SpeechModel(
         id: "mlx-community/whisper-large-v3-turbo-asr-4bit", name: "Whisper Turbo",
         detail: "Accurate and fast: the best choice for most", megabytes: 466,
-        errors: ["en": 5.5, "ru": 4.2, "az": 30.4], speed: 11.9)
+        errors: 13.4, speed: 11.9)
 
     public static func named(_ id: String) -> SpeechModel? { all.first { $0.id == id } }
 }

@@ -4,25 +4,25 @@ Dictation and transcription for macOS that runs entirely on your Mac. Hold a key
 
 ![A transcript with times](docs/images/transcript.png)
 
-![Models with grades for the languages you speak](docs/images/models.png)
+![Models compared](docs/images/models.png)
 
 ![The sound editor](docs/images/sound.png)
 
 ## What it does
 
-- **Dictation in any app.** The words show up on screen while you talk; the final text is typed when you let go.
+- **Dictation in any app.** The words show up on screen while you talk; the final text is typed when you let go. Words borrowed from another language keep their own spelling.
 - **Any language Whisper knows**, told from the speech itself, also when you switch between sentences.
 - **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times, export to TXT, SRT and VTT, and lead back to the original file.
-- **Sound editor.** Open any video or audio file just to listen, or record the microphone without turning it into text. Cut, paste, fade, even out the volume, shorten long pauses, all with the keyboard if you like. The original file never changes; export to M4A, WAV, FLAC or (with ffmpeg) MP3.
-- **Translation.** Speak one language, get another typed. Done by Apple's translator on this Mac; languages it doesn't know, such as Azerbaijani, need an assistant that does.
-- **Models**: seven to choose from, with speed and a grade for each language you speak, or bring your own Whisper model: a folder, or a Hugging Face repository.
+- **Sound editor.** Open any video or audio file just to listen, or record the microphone without turning it into text. Record over a piece that went wrong, or add to it: by voice or from a file, anywhere or at the end. Cut, paste, fade, even out the volume, shorten long pauses, all with the keyboard if you like. The original file never changes; export to M4A, WAV, FLAC or (with ffmpeg) MP3.
+- **Translation.** Speak one language, get another typed. Done by Apple's translator on this Mac; languages it doesn't know need an assistant that does.
+- **Models**: seven to choose from, with their accuracy and speed compared, or bring your own Whisper model: a folder, or a Hugging Face repository.
 - **Voice inbox.** A second shortcut adds a thought to today's note in a folder of your choice, such as an Obsidian vault.
 - **Editing by voice.** Select text, say what to change.
 - **Your words.** Names you add, and names of files and functions from the project you're in, are spelled right.
 - **Snippets**: say "my address", get the address.
 - **Styles**: a different way of writing in each app.
 - **Out of the way**: close the window (⌘W) and Talky stays in the menu bar only; ⌘Q quits.
-- **History** of everything said, searchable, kept on this Mac.
+- **History**, searchable and only on this Mac: the last 10 dictations and 10 files, or as many as you like. Each can be exported, copied or deleted by itself.
 
 Editing by voice, styles and some translations need a language model: Apple's on-device one, or any server with an OpenAI-style API. They are off until you choose one. Speech recognition never leaves the Mac.
 
@@ -56,9 +56,9 @@ Without a signing certificate the app is signed ad hoc, and macOS may ask for bo
 | Edit selected text | ⌃⌥Space |
 | Cancel | Escape |
 
-In the sound editor: Space plays, dragging selects, ⌫ deletes, T keeps only the selection, P shortens pauses, N evens out the volume, R records, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings are kept in `~/Library/Application Support/Talky/Recordings`.
+In the sound editor: Space plays, dragging selects, ⌫ deletes, T keeps only the selection, P shortens pauses, N evens out the volume, R records over the selection or at the playhead, ⇧R at the end, A adds a file, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings are kept in `~/Library/Application Support/Talky/Recordings`.
 
-Everything else can be changed in the main window: shortcuts, languages, translation and sound under General, the overlay and how text is put in under Advanced. The interface is in English or Russian.
+Everything else is under Settings: the shortcut, languages and history first, the rest one step further. The interface is in English or Russian.
 
 Your own model must be a multilingual Whisper with `.safetensors` files. `.gguf` and `.bin` files, and other kinds of model such as Parakeet, don't work.
 

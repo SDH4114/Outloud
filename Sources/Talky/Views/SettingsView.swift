@@ -4,17 +4,16 @@ import ServiceManagement
 import SwiftUI
 import Translation
 
-/// Shortcuts, languages and sound.
-struct GeneralSettings: View {
+/// What most people want to change. The rest is one step further, by what it's about.
+struct MainSettings: View {
     @Bindable var app: AppModel
     @State private var microphones: [SoundDevice] = []
-    @State private var outputs: [SoundDevice] = []
 
     var body: some View {
-        SettingsPage(title: "General") {
+        SettingsPage(title: "Settings") {
             if !(app.canHear && app.canType) { SettingsCard(title: "Permissions") { PermissionRows(app: app) } }
-            SettingsCard(title: "Shortcuts") {
-                shortcut("Dictate", "Types what you say into the app in front.", .dictate, $app.preferences.dictate, Preferences.standardDictate)
+            SettingsCard(title: "Dictation") {
+                ShortcutRow(app: app, title: "Shortcut", info: "Types what you say into the app in front.", purpose: .dictate, shortcut: $app.preferences.dictate, standard: Preferences.standardDictate)
                 ChoiceRow(
                     title: "How it works", info: "Hold or tap: hold to talk, or tap once to talk hands-free and again to finish. A lone modifier key needs two taps.",
                     selection: $app.preferences.pressMode
@@ -23,21 +22,73 @@ struct GeneralSettings: View {
                     Text("Only hold").tag(PressLogic.Mode.hold)
                     Text("Press to start and stop").tag(PressLogic.Mode.toggle)
                 }
-                SettingRow(title: "Cancel", info: "Throws the recording away. Works only while Talky listens, so the key stays free for other apps.") {
-                    ShortcutField(shortcut: $app.preferences.cancel, allowsPlainKeys: true)
-                    ResetButton(value: $app.preferences.cancel, standard: Preferences.standardCancel)
+                ChoiceRow(title: "Microphone", info: "Follows the Mac’s own choice unless you pick one.", selection: $app.preferences.microphone) {
+                    DeviceChoices(devices: microphones, chosen: app.preferences.microphone)
                 }
-                shortcut("Inbox", "Adds a thought to today’s note.", .inbox, $app.preferences.inbox, Preferences().inbox)
-                shortcut("Edit by voice", "Changes the selected text as you ask. Needs an assistant.", .edit, $app.preferences.edit, Preferences().edit)
             }
             SettingsCard(title: "Languages") {
                 PreferredLanguages(app: app)
                 TranslationRow(app: app)
             }
-            SettingsCard(title: "Sound") {
-                ChoiceRow(title: "Microphone", info: "Follows the Mac’s own choice unless you pick one.", selection: $app.preferences.microphone) {
-                    DeviceChoices(devices: microphones, chosen: app.preferences.microphone)
+            HistoryCard(app: app)
+            SettingsCard(title: "More") {
+                PageRow(title: "Text", detail: "How it’s put in, and what happens after", icon: "text.cursor") { app.show(.text) }
+                PageRow(title: "While you talk", detail: "What you see and hear", icon: "waveform") { app.show(.talking) }
+                PageRow(title: "More shortcuts", detail: "Cancel, voice inbox, editing by voice", icon: "command") { app.show(.shortcuts) }
+                PageRow(title: "Assistant and styles", detail: "A language model that edits and rewrites. Optional", icon: "wand.and.sparkles") { app.show(.assistant) }
+                PageRow(title: "App", detail: "Language, theme, start-up, storage", icon: "macwindow") { app.show(.app) }
+            }
+        }
+        .onAppear { microphones = Sound.microphones() }
+    }
+}
+
+struct TextSettings: View {
+    @Bindable var app: AppModel
+
+    var body: some View {
+        SettingsPage(title: "Text", back: { app.show(.settings) }) {
+            SettingsCard(title: "Text") {
+                ChoiceRow(
+                    title: "Put the text in by", info: "Typing leaves the clipboard alone. Pasting is instant for long texts and puts the clipboard back afterwards.",
+                    selection: $app.preferences.output
+                ) {
+                    Text("Typing").tag(Preferences.Output.typing)
+                    Text("Pasting (⌘V)").tag(Preferences.Output.pasting)
+                    Text("Nothing, keep in History").tag(Preferences.Output.historyOnly)
                 }
+                ToggleRow(title: "Also copy it", info: "Leaves the text on the clipboard as well.", isOn: $app.preferences.alsoCopies)
+                ChoiceRow(title: "Then press", info: "Sends the message right after the text, for chats.", selection: $app.preferences.submit) {
+                    Text("Nothing").tag(Preferences.Submit.off)
+                    Text("↩").tag(Preferences.Submit.enter)
+                    Text("⌘↩").tag(Preferences.Submit.commandEnter)
+                }
+                ToggleRow(title: "Add a space", info: "Ends the text with a space, ready for the next sentence.", isOn: $app.preferences.addsSpace)
+                ToggleRow(title: "Leave out “um” and “uh”", info: "Drops sounds that aren’t words. Real words always stay.", isOn: $app.preferences.removesHesitations)
+            }
+        }
+    }
+}
+
+struct TalkingSettings: View {
+    @Bindable var app: AppModel
+    @State private var outputs: [SoundDevice] = []
+
+    var body: some View {
+        SettingsPage(title: "While you talk", back: { app.show(.settings) }) {
+            SettingsCard(title: "On the screen") {
+                ChoiceRow(title: "Overlay", info: "What floats on the screen while you talk.", selection: $app.preferences.overlay) {
+                    Text("Live text").tag(Preferences.OverlayStyle.live)
+                    Text("Only the waveform").tag(Preferences.OverlayStyle.waveform)
+                    Text("Nothing").tag(Preferences.OverlayStyle.off)
+                }
+                ChoiceRow(title: "Overlay position", info: "On the screen the pointer is on.", selection: $app.preferences.overlayPosition) {
+                    Text("Bottom").tag(Preferences.OverlayPosition.bottom)
+                    Text("Top").tag(Preferences.OverlayPosition.top)
+                }
+                .disabled(app.preferences.overlay == .off)
+            }
+            SettingsCard(title: "Sound") {
                 ToggleRow(title: "Mute while recording", info: "Silences the Mac while you talk, so music doesn’t end up in the text.", isOn: $app.preferences.mutesWhileRecording)
                 ToggleRow(title: "Sounds", info: "A short sound when listening starts and ends.", isOn: $app.preferences.playsSounds)
                 Group {
@@ -56,21 +107,110 @@ struct GeneralSettings: View {
                 .disabled(!app.preferences.playsSounds)
             }
         }
-        .onAppear {
-            microphones = Sound.microphones()
-            outputs = Sound.outputs()
+        .onAppear { outputs = Sound.outputs() }
+    }
+}
+
+struct ShortcutSettings: View {
+    @Bindable var app: AppModel
+
+    var body: some View {
+        SettingsPage(title: "More shortcuts", back: { app.show(.settings) }) {
+            SettingsCard(title: "While you talk") {
+                SettingRow(title: "Cancel", info: "Throws the recording away. Works only while Talky listens, so the key stays free for other apps.") {
+                    ShortcutField(shortcut: $app.preferences.cancel, allowsPlainKeys: true)
+                    ResetButton(value: $app.preferences.cancel, standard: Preferences.standardCancel)
+                }
+            }
+            SettingsCard(title: "Voice inbox") {
+                ShortcutRow(app: app, title: "Shortcut", info: "Adds a thought to today’s note.", purpose: .inbox, shortcut: $app.preferences.inbox, standard: Preferences().inbox)
+                FolderPicker(title: "Inbox folder", none: "Not chosen", folder: $app.preferences.inboxFolder)
+            }
+            SettingsCard(title: "Edit by voice") {
+                ShortcutRow(app: app, title: "Shortcut", info: "Changes the selected text as you ask. Needs an assistant.", purpose: .edit, shortcut: $app.preferences.edit, standard: Preferences().edit)
+            }
         }
     }
+}
 
-    private func shortcut(
-        _ title: LocalizedStringKey, _ info: LocalizedStringKey, _ purpose: ShortcutCenter.Purpose, _ value: Binding<Shortcut?>,
-        _ standard: Shortcut?
-    ) -> some View {
+private struct ShortcutRow: View {
+    let app: AppModel
+    let title: LocalizedStringKey
+    let info: LocalizedStringKey
+    let purpose: ShortcutCenter.Purpose
+    @Binding var shortcut: Shortcut?
+    let standard: Shortcut?
+
+    var body: some View {
         SettingRow(
             title: title, info: info, note: app.takenShortcuts.contains(purpose) ? "Another app is using this one" : nil, isWarning: true
         ) {
-            ShortcutField(shortcut: value)
-            ResetButton(value: value, standard: standard)
+            ShortcutField(shortcut: $shortcut)
+            ResetButton(value: $shortcut, standard: standard)
+        }
+    }
+}
+
+struct AppSettings: View {
+    @Bindable var app: AppModel
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var language = AppLanguage.current
+    private let atLaunch = AppLanguage.current
+
+    var body: some View {
+        SettingsPage(title: "App", back: { app.show(.settings) }) {
+            SettingsCard(title: "Looks") {
+                SettingRow(title: "App language", info: "The language of menus and buttons, not of what you say.", note: language == atLaunch ? nil : "Takes effect when Talky opens again") {
+                    if language != atLaunch { Button("Restart", action: AppLanguage.restart) }
+                    Picker("App language", selection: $language) {
+                        Text("System default").tag(AppLanguage.system)
+                        Text(verbatim: "English").tag(AppLanguage.en)
+                        Text(verbatim: "Русский").tag(AppLanguage.ru)
+                    }
+                    .fixedSize()
+                    .onChange(of: language) { _, new in new.apply() }
+                }
+                ChoiceRow(title: "Theme", info: "Light, dark, or whatever the Mac uses.", selection: $app.preferences.theme) {
+                    Text("System default").tag(Preferences.Theme.system)
+                    Text("Light").tag(Preferences.Theme.light)
+                    Text("Dark").tag(Preferences.Theme.dark)
+                }
+            }
+            SettingsCard(title: "Start-up") {
+                ToggleRow(title: "Open at login", info: "Starts Talky when you log in to the Mac.", isOn: $opensAtLogin)
+                    .onChange(of: opensAtLogin) { _, on in setLogin(on) }
+                ToggleRow(title: "Start hidden", info: "Starts without a window, only in the menu bar.", isOn: $app.preferences.startsHidden)
+                ToggleRow(
+                    title: "Menu bar icon", info: "Without it, open Talky again from Spotlight or the Finder to get its window back.",
+                    isOn: $app.preferences.showsMenuBarIcon)
+            }
+            SettingsCard(title: "Storage") {
+                ChoiceRow(
+                    title: "Unload the model", info: "Gives its memory back when you don’t dictate. Loading it again takes about half a second.",
+                    selection: $app.preferences.unloadsAfter
+                ) {
+                    Text("After a minute").tag(Int?.some(1))
+                    Text("After 5 minutes").tag(Int?.some(5))
+                    Text("After 15 minutes").tag(Int?.some(15))
+                    Text("After an hour").tag(Int?.some(60))
+                    Text("Never").tag(Int?.none)
+                }
+                SettingRow(title: "Version", info: "The version of Talky on this Mac.") {
+                    Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–").monospaced()
+                }
+                FolderRow(title: "Data", info: "Your history, as one JSON file.", folder: AppModel.folder)
+                FolderRow(title: "Downloaded models", info: "The cache shared by all Hugging Face tools.", folder: ModelStore.folder)
+            }
+        }
+    }
+
+    private func setLogin(_ on: Bool) {
+        guard on != (SMAppService.mainApp.status == .enabled) else { return }
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            app.alert = String(localized: "Couldn’t change the login item: \(error.localizedDescription)")
+            opensAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
 }
@@ -92,12 +232,10 @@ private struct PreferredLanguages: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SettingRow(
-                title: "Only these languages",
-                info: "Leave it empty to recognise any language. Name yours if short phrases are taken for another one. With a single language nothing else is ever written."
+                title: "Languages I speak",
+                info: "Any language is recognised by itself. Add yours only if short phrases are taken for another one. With a single language nothing else is ever written."
             ) {
                 Menu("Add", systemImage: "plus") {
-                    ForEach(suggested, id: \.self) { code in Button(languageName(code)) { app.preferences.languages.append(code) } }
-                    Divider()
                     ForEach(others, id: \.self) { code in Button(languageName(code)) { app.preferences.languages.append(code) } }
                 }
                 .fixedSize()
@@ -110,9 +248,8 @@ private struct PreferredLanguages: View {
         }
     }
 
-    private var suggested: [String] { app.familiarLanguages.filter { !app.preferences.languages.contains($0) }.sorted { languageName($0) < languageName($1) } }
     private var others: [String] {
-        SpeechLanguages.codes.filter { !suggested.contains($0) && !app.preferences.languages.contains($0) }
+        SpeechLanguages.codes.filter { !app.preferences.languages.contains($0) }
             .sorted { languageName($0) < languageName($1) }
     }
 }
@@ -143,7 +280,6 @@ struct Chips: View {
 /// What to translate into, and whether macOS has the languages for it.
 private struct TranslationRow: View {
     @Bindable var app: AppModel
-    @State private var targets: [String] = []
     /// The languages spoken that can't be translated yet, with what is missing.
     @State private var missing: [(code: String, status: LanguageAvailability.Status)] = []
     @State private var download: TranslationSession.Configuration?
@@ -155,9 +291,7 @@ private struct TranslationRow: View {
                 selection: $app.preferences.translateTo
             ) {
                 Text("Off").tag(String?.none)
-                ForEach(choices.own, id: \.self) { Text(languageName($0)).tag(String?.some($0)) }
-                Divider()
-                ForEach(choices.others, id: \.self) { Text(languageName($0)).tag(String?.some($0)) }
+                ForEach(app.translations, id: \.self) { Text(languageName($0)).tag(String?.some($0)) }
             }
             ForEach(missing, id: \.code) { language in
                 HStack {
@@ -177,7 +311,7 @@ private struct TranslationRow: View {
                 .font(.callout)
             }
         }
-        .task { targets = await Translator.targets() }
+        .task(id: app.preferences.assistant) { await app.findTranslations() }
         .task(id: app.preferences.translateTo) { await check() }
         .translationTask(download) { session in
             // Asks the user, then downloads.
@@ -185,13 +319,6 @@ private struct TranslationRow: View {
             try? await session.prepareTranslation()
             await check()
         }
-    }
-
-    /// The user's own languages come first, whether or not Apple's translator knows them.
-    private var choices: (own: [String], others: [String]) {
-        var own = Set(app.familiarLanguages + app.preferences.languages)
-        if let chosen = app.preferences.translateTo { own.insert(chosen) }
-        return (own.sorted { languageName($0) < languageName($1) }, targets.filter { !own.contains($0) })
     }
 
     private func isLeftToAssistant(_ source: String) -> Bool {
@@ -211,88 +338,54 @@ private struct TranslationRow: View {
     }
 }
 
-/// How the app behaves and what it does with the text.
-struct AdvancedSettings: View {
-    @Bindable var app: AppModel
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var word = ""
+/// How much of what was said is kept. Whatever would delete something asks first.
+private struct HistoryCard: View {
+    let app: AppModel
+    @State private var number = 10
+    /// A limit waiting for a yes, and how many entries it would delete.
+    @State private var asked: (limit: Int, entries: Int)?
+    @State private var asksToClear = false
+
+    private var limit: Int? { app.preferences.keepsLast }
 
     var body: some View {
-        SettingsPage(title: "Advanced") {
-            SettingsCard(title: "App") {
-                ToggleRow(title: "Open at login", info: "Starts Talky when you log in to the Mac.", isOn: $opensAtLogin)
-                    .onChange(of: opensAtLogin) { _, on in setLogin(on) }
-                ToggleRow(title: "Start hidden", info: "Starts without a window, only in the menu bar.", isOn: $app.preferences.startsHidden)
-                ToggleRow(
-                    title: "Menu bar icon", info: "Without it, open Talky again from Spotlight or the Finder to get its window back.",
-                    isOn: $app.preferences.showsMenuBarIcon)
-                ChoiceRow(title: "Overlay", info: "What floats on the screen while you talk.", selection: $app.preferences.overlay) {
-                    Text("Live text").tag(Preferences.OverlayStyle.live)
-                    Text("Only the waveform").tag(Preferences.OverlayStyle.waveform)
-                    Text("Nothing").tag(Preferences.OverlayStyle.off)
+        SettingsCard(title: "History") {
+            ToggleRow(
+                title: "Keep everything", info: "Otherwise the oldest entries are deleted as new ones come.",
+                isOn: Binding { limit == nil } set: { if $0 { app.keepLast(nil) } else { choose(number) } })
+            if limit != nil {
+                SettingRow(title: "Keep the last", info: "Dictations and transcripts of files are counted separately: this many of each. Sound recordings are never deleted.") {
+                    TextField("Keep the last", value: $number, format: .number).labelsHidden()
+                        .multilineTextAlignment(.trailing).frame(width: 64)
+                    Stepper("Keep the last", value: $number, in: 1...100_000).labelsHidden()
                 }
-                ChoiceRow(title: "Overlay position", info: "On the screen the pointer is on.", selection: $app.preferences.overlayPosition) {
-                    Text("Bottom").tag(Preferences.OverlayPosition.bottom)
-                    Text("Top").tag(Preferences.OverlayPosition.top)
-                }
-                .disabled(app.preferences.overlay == .off)
-                ChoiceRow(
-                    title: "Unload the model", info: "Gives its memory back when you don’t dictate. Loading it again takes about half a second.",
-                    selection: $app.preferences.unloadsAfter
-                ) {
-                    Text("After a minute").tag(Int?.some(1))
-                    Text("After 5 minutes").tag(Int?.some(5))
-                    Text("After 15 minutes").tag(Int?.some(15))
-                    Text("After an hour").tag(Int?.some(60))
-                    Text("Never").tag(Int?.none)
-                }
+                .onChange(of: number) { _, new in choose(new) }
             }
-            SettingsCard(title: "Output") {
-                ChoiceRow(
-                    title: "Put the text in by", info: "Typing leaves the clipboard alone. Pasting is instant for long texts and puts the clipboard back afterwards.",
-                    selection: $app.preferences.output
-                ) {
-                    Text("Typing").tag(Preferences.Output.typing)
-                    Text("Pasting (⌘V)").tag(Preferences.Output.pasting)
-                    Text("Nothing, keep in History").tag(Preferences.Output.historyOnly)
-                }
-                ToggleRow(title: "Also copy it", info: "Leaves the text on the clipboard as well.", isOn: $app.preferences.alsoCopies)
-                ChoiceRow(title: "Then press", info: "Sends the message right after the text, for chats.", selection: $app.preferences.submit) {
-                    Text("Nothing").tag(Preferences.Submit.off)
-                    Text("↩").tag(Preferences.Submit.enter)
-                    Text("⌘↩").tag(Preferences.Submit.commandEnter)
-                }
-                ToggleRow(title: "Add a space", info: "Ends the text with a space, ready for the next sentence.", isOn: $app.preferences.addsSpace)
-                FolderPicker(title: "Inbox folder", none: "Not chosen", folder: $app.preferences.inboxFolder)
+            SettingRow(title: "Delete all history", info: "Removes every dictation and transcript from Talky. Files they came from stay.") {
+                Button("Delete…", role: .destructive) { asksToClear = true }.disabled(app.history.entries.isEmpty)
             }
-            SettingsCard(title: "Transcription") {
-                ToggleRow(title: "Leave out “um” and “uh”", info: "Drops sounds that aren’t words. Real words always stay.", isOn: $app.preferences.removesHesitations)
-                VStack(alignment: .leading, spacing: 10) {
-                    SettingRow(title: "Your words", info: "Names and terms, spelled the way they should be typed. Recognition leans towards them.") {
-                        TextField("Word", text: $word, prompt: Text("Add a word")).frame(width: 160).onSubmit(add)
-                        Button("Add", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                    if !app.preferences.words.isEmpty {
-                        Chips(items: app.preferences.words) { word in app.preferences.words.removeAll { $0 == word } }
-                    }
-                }
-            }
+        }
+        .onAppear { number = limit ?? 10 }
+        .alert("Delete older entries?", isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { asked in
+            Button("Delete", role: .destructive) { app.keepLast(asked.limit) }
+            Button("Cancel", role: .cancel) { number = limit ?? number }
+        } message: { asked in
+            Text("Entries to delete: \(asked.entries). This can’t be undone.")
+        }
+        .alert("Delete all history?", isPresented: $asksToClear) {
+            Button("Delete", role: .destructive) { app.deleteHistory() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This can’t be undone.")
         }
     }
 
-    private func add() {
-        app.addWord(word)
-        word = ""
-    }
-
-    private func setLogin(_ on: Bool) {
-        guard on != (SMAppService.mainApp.status == .enabled) else { return }
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            app.alert = String(localized: "Couldn’t change the login item: \(error.localizedDescription)")
-            opensAtLogin = SMAppService.mainApp.status == .enabled
-        }
+    private func choose(_ new: Int) {
+        let new = max(1, new)
+        if number != new { number = new }
+        guard new != limit else { return }
+        let entries = app.history.excess(new).count
+        if entries > 0 { asked = (new, entries) } else { app.keepLast(new) }
     }
 }
 
@@ -303,7 +396,7 @@ struct AssistantSettings: View {
     @State private var isTrying = false
 
     var body: some View {
-        SettingsPage(title: "Assistant") {
+        SettingsPage(title: "Assistant and styles", back: { app.show(.settings) }) {
             SettingsCard(title: "Assistant") {
                 ChoiceRow(
                     title: "Assistant", info: "Used for styles, editing by voice and some translations. Speech itself is always recognised on this Mac.",
@@ -333,6 +426,7 @@ struct AssistantSettings: View {
                     }
                 }
             }
+            if app.preferences.assistant != .off { StylesCard(app: app) }
         }
     }
 
@@ -346,39 +440,6 @@ struct AssistantSettings: View {
                 trial = error.localizedDescription
             }
             isTrying = false
-        }
-    }
-}
-
-struct AboutSettings: View {
-    @Bindable var app: AppModel
-    @State private var language = AppLanguage.current
-    private let atLaunch = AppLanguage.current
-
-    var body: some View {
-        SettingsPage(title: "About") {
-            SettingsCard(title: "About") {
-                SettingRow(title: "App language", info: "The language of menus and buttons, not of what you say.", note: language == atLaunch ? nil : "Takes effect when Talky opens again") {
-                    if language != atLaunch { Button("Restart", action: AppLanguage.restart) }
-                    Picker("App language", selection: $language) {
-                        Text("System default").tag(AppLanguage.system)
-                        Text(verbatim: "English").tag(AppLanguage.en)
-                        Text(verbatim: "Русский").tag(AppLanguage.ru)
-                    }
-                    .fixedSize()
-                    .onChange(of: language) { _, new in new.apply() }
-                }
-                ChoiceRow(title: "Theme", info: "Light, dark, or whatever the Mac uses.", selection: $app.preferences.theme) {
-                    Text("System default").tag(Preferences.Theme.system)
-                    Text("Light").tag(Preferences.Theme.light)
-                    Text("Dark").tag(Preferences.Theme.dark)
-                }
-                SettingRow(title: "Version", info: "The version of Talky on this Mac.") {
-                    Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–").monospaced()
-                }
-                FolderRow(title: "Data", info: "Your history, as one JSON file.", folder: AppModel.folder)
-                FolderRow(title: "Downloaded models", info: "The cache shared by all Hugging Face tools.", folder: ModelStore.folder)
-            }
         }
     }
 }

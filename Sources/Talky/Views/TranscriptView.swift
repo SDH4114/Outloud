@@ -57,13 +57,9 @@ struct TranscriptView: View {
                 ToolbarItem { Toggle("Times", systemImage: "clock", isOn: $showsTimes) }
             }
             ToolbarItem {
-                Menu("Export", systemImage: "square.and.arrow.up") {
-                    Button("Text") { export(.text) }
-                    Button("Text with times") { export(.timestamped) }
-                    Button("Subtitles (SRT)") { export(.srt) }
-                    Button("Subtitles (VTT)") { export(.vtt) }
-                }
+                Menu("Export", systemImage: "square.and.arrow.up") { ExportButtons(app: app, entry: entry) }
             }
+            ToolbarItem { Button("Delete", systemImage: "trash") { app.delete([entry.id]) }.help("Delete") }
             ToolbarItem {
                 Button(copied ? "Copied" : "Copy all", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
                     .labelStyle(.titleAndIcon)
@@ -95,16 +91,21 @@ struct TranscriptView: View {
             copied = false
         }
     }
+}
 
-    private func export(_ format: ExportFormat) {
-        let panel = NSSavePanel()
-        let name = entry.kind == .file ? (title as NSString).deletingPathExtension : String(localized: "Dictation")
-        panel.nameFieldStringValue = name + "." + (format == .timestamped ? "txt" : format.rawValue)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try SubtitleWriter.render(entry.transcript, as: format).write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            app.alert = String(localized: "The file couldn’t be saved: \(error.localizedDescription)")
+/// Ways to take a copy of an entry out of the app: its text, and for files the original too.
+struct ExportButtons: View {
+    let app: AppModel
+    let entry: HistoryEntry
+
+    var body: some View {
+        Button("Text") { app.export(entry, as: .text) }
+        Button("Text with times") { app.export(entry, as: .timestamped) }
+        Button("Subtitles (SRT)") { app.export(entry, as: .srt) }
+        Button("Subtitles (VTT)") { app.export(entry, as: .vtt) }
+        if entry.bookmark != nil {
+            Divider()
+            Button("Copy of the original file…") { app.exportOriginal(of: entry) }
         }
     }
 }

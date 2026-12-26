@@ -2,6 +2,7 @@ import Foundation
 import FoundationModels
 import NaturalLanguage
 import SpeechCore
+import SpeechEngine
 import Translation
 
 /// Puts text into another language on this Mac: with Apple's translator where it knows both languages,
@@ -45,9 +46,12 @@ enum Translator {
         await LanguageAvailability().status(from: .init(identifier: source), to: .init(identifier: target))
     }
 
-    /// Languages Apple's translator writes, as ISO codes.
-    @concurrent static func targets() async -> [String] {
-        let codes = await LanguageAvailability().supportedLanguages.compactMap { $0.languageCode?.identifier }
-        return Array(Set(codes)).sorted { languageName($0) < languageName($1) }
+    @concurrent private static func apples() async -> [String] {
+        await LanguageAvailability().supportedLanguages.compactMap { $0.languageCode?.identifier }
+    }
+
+    /// Languages that Apple's translator or the assistant writes, as ISO codes in the order of their names.
+    static func targets(with assistant: Assistant) async -> [String] {
+        Set(await apples() + SpeechLanguages.codes.filter { knows($0, assistant) }).sorted { languageName($0) < languageName($1) }
     }
 }

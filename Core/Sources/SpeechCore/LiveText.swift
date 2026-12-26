@@ -1,39 +1,43 @@
 import Foundation
 
-/// The text shown while someone is still talking. Each new guess replaces the last one, but the
-/// words two guesses in a row agree on are settled, so what has been read doesn't flicker.
+/// The text shown while someone is still talking. A word shows once two guesses in a row agree on it, and
+/// changes only when two in a row agree on something else: the first guess at a word is often wrong, and
+/// text that keeps rewriting itself can't be read.
 public struct LiveText: Sendable, Equatable {
     /// Text of finished stretches: it won't change.
     public private(set) var committed = ""
-    /// Words of the current stretch that recent guesses agree on.
-    public private(set) var stable = ""
-    /// The latest words, which may still change.
-    public private(set) var tentative = ""
+    private var current: [String] = []
+    private var last: [String] = []
+
+    /// Seconds of speech before the first guess. A shorter beginning is often taken for another language.
+    public static let firstGuess = 1.0
 
     public init() {}
 
-    public var full: String { Self.join([committed, stable, tentative]) }
+    public var full: String { Joining.join([committed, current.joined()]) }
+    /// Words of the current stretch.
+    public var words: [String] { current.joined().split(separator: " ").map(String.init) }
     public var isEmpty: Bool { full.isEmpty }
 
     /// A new guess at the stretch being spoken.
     public mutating func update(_ guess: String) {
-        let new = guess.split(whereSeparator: \.isWhitespace).map(String.init)
-        let old = Self.join([stable, tentative]).split(separator: " ").map(String.init)
-        var agreed = 0
-        while agreed < min(new.count, old.count), Self.key(new[agreed]) == Self.key(old[agreed]) { agreed += 1 }
-        stable = new.prefix(agreed).joined(separator: " ")
-        tentative = new.dropFirst(agreed).joined(separator: " ")
+        let new = Joining.pieces(guess)
+        let agreed = Self.common(new, last)
+        let kept = Self.common(new, current)
+        last = new
+        // Either everything on screen still holds, or two guesses agree past the point where it doesn't.
+        if kept == current.count || agreed > kept { current = Array(new.prefix(max(agreed, kept))) }
     }
 
     /// The stretch is over and `text` is its final text.
     public mutating func commit(_ text: String) {
-        committed = Self.join([committed, text.trimmingCharacters(in: .whitespacesAndNewlines)])
-        stable = ""
-        tentative = ""
+        committed = Joining.join([committed, text.trimmingCharacters(in: .whitespacesAndNewlines)])
+        current = []
+        last = []
     }
 
-    private static func join(_ parts: [String]) -> String { parts.filter { !$0.isEmpty }.joined(separator: " ") }
-    private static func key(_ word: String) -> String {
-        word.lowercased().trimmingCharacters(in: .punctuationCharacters)
-    }
+    /// How many words from the start are the same, whatever their case and punctuation.
+    private static func common(_ a: [String], _ b: [String]) -> Int { zip(a, b).prefix { key($0) == key($1) }.count }
+    private static func key(_ word: String) -> String { word.lowercased().trimmingCharacters(in: marks) }
+    private static let marks = CharacterSet.punctuationCharacters.union(.whitespaces)
 }

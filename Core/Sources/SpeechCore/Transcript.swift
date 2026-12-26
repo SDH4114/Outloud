@@ -24,8 +24,6 @@ public struct Transcript: Codable, Sendable, Hashable {
     }
 
     public var text: String {
-        segments.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        Joining.join(segments.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) })
     }
 }

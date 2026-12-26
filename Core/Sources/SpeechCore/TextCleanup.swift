@@ -7,7 +7,7 @@ public enum TextCleanup {
     static let hesitations: Set<String> = [
         "um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "mhm",
         "э", "ээ", "эээ", "эм", "эмм", "ммм", "хм", "гм",
-        "ıı", "ııı", "əə", "əəə", "eee",
+        "äh", "ähm", "ehm", "euh", "ıı", "ııı", "əə", "əəə", "eee",
     ]
 
     /// Phrases Whisper is known to make up over silence and music, from subtitles it learned on.

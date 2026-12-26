@@ -100,7 +100,7 @@ private struct OverlayCard: View {
         default:
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView {
-                    Text("\(Text(settled + (settled.isEmpty ? "" : " ")).foregroundStyle(.white))\(Text(dictation.live.tentative).foregroundStyle(.white.opacity(0.55)))")
+                    Text(verbatim: dictation.live.full)
                         .font(.page(17))
                         .lineSpacing(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,12 +126,10 @@ private struct OverlayCard: View {
         }
     }
 
-    private var settled: String {
-        [dictation.live.committed, dictation.live.stable].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
     /// About how many lines the text takes. The card grows from one to four, then scrolls.
-    private var lines: Int { max(1, Int((Double(dictation.live.full.count) / 56).rounded(.up))) }
+    private var lines: Int { max(1, Int((Double(width) / 56).rounded(.up))) }
+    /// In letters; Chinese and Japanese ones take the room of two.
+    private var width: Int { dictation.live.full.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x2E80 ? 2 : 1) } }
 
     @ViewBuilder private var badge: some View {
         if dictation.phase == .finishing {
