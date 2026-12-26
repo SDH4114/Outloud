@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
+
+# Sound is worked on sample by sample: without this a debug build can't keep up.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3

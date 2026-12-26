@@ -1,0 +1,21 @@
+[package]
+name = "talky-core"
+description = "Talky's logic: no models, no interface, no system calls."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+any_ascii = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+memmap2 = "0.9"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+unicode-properties = "0.1"
+unicode-segmentation = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[dev-dependencies]
+tempfile = "3"

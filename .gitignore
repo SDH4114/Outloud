@@ -19,3 +19,4 @@ DerivedData/
 /Core/.build/
 .swiftpm/
 *.profraw
+target/
