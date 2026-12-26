@@ -10,6 +10,8 @@ final class FileQueue {
         enum State: Equatable { case waiting, reading, transcribing(Double), failed(String) }
         let id = UUID()
         let url: URL
+        /// Made for transcribing only, in a folder of its own; both go when the job does.
+        var isTemporary = false
         var state = State.waiting
         var text = ""
         var name: String { url.lastPathComponent }
@@ -24,13 +26,20 @@ final class FileQueue {
 
     var isRunning: Bool { runner != nil }
 
-    func add(_ urls: [URL]) {
-        jobs += urls.map { Job(url: $0) }
+    func add(_ urls: [URL], temporary: Bool = false) {
+        jobs += urls.map { Job(url: $0, isTemporary: temporary) }
         if runner == nil { runner = Task { await run(); runner = nil } }
     }
 
     func remove(_ id: UUID) {
         if current?.id == id { current?.task.cancel() }
+        drop(id)
+    }
+
+    private func drop(_ id: UUID) {
+        for job in jobs where job.id == id && job.isTemporary {
+            try? FileManager.default.removeItem(at: job.url.deletingLastPathComponent())
+        }
         jobs.removeAll { $0.id == id }
     }
 
@@ -40,9 +49,9 @@ final class FileQueue {
             current = (job.id, task)
             do {
                 try await task.value
-                jobs.removeAll { $0.id == job.id }
+                drop(job.id)
             } catch is CancellationError {
-                jobs.removeAll { $0.id == job.id }
+                drop(job.id)
             } catch {
                 update(job.id) { $0.state = .failed(error.localizedDescription) }
             }
@@ -77,7 +86,8 @@ final class FileQueue {
                 }
             })
         app.record(HistoryEntry(
-            kind: .file, transcript: transcript, source: job.name, bookmark: try? job.url.bookmarkData(), duration: Double(samples.count) / 16_000))
+            kind: .file, transcript: transcript, source: job.name, bookmark: job.isTemporary ? nil : try? job.url.bookmarkData(),
+            duration: Double(samples.count) / 16_000))
     }
 
     private func update(_ id: UUID, _ change: (inout Job) -> Void) {

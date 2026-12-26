@@ -15,6 +15,7 @@ struct TalkyApp: App {
             .commands {
                 CommandGroup(replacing: .newItem) {
                     Button("Transcribe a File…", action: pick).keyboardShortcut("o")
+                    Button("Open Sound…", action: openSound).keyboardShortcut("o", modifiers: [.command, .shift])
                 }
                 CommandGroup(replacing: .appSettings) {
                     Button("Settings…") { app.show(.general) }.keyboardShortcut(",")
@@ -27,6 +28,11 @@ struct TalkyApp: App {
             Image(systemName: app.dictation.phase == .listening ? "waveform.circle.fill" : "waveform")
                 .modifier(WindowOpener(app: app))
         }
+    }
+
+    private func openSound() {
+        app.show(.sound)
+        app.sound.pick()
     }
 
     private func pick() {
@@ -47,6 +53,15 @@ private struct MenuBarMenu: View {
         Button("Copy Last Text") { app.history.entries.first.map { app.typist.copy($0.text) } }
             .disabled(app.history.entries.isEmpty)
         Button("Transcribe a File…", action: pick)
+        if app.sound.isPlaying { Button("Pause Sound") { app.sound.pause() } }
+        if app.sound.phase == .recording {
+            Button("Finish Recording Sound") { app.sound.finishRecording() }
+        } else {
+            Button("Record Sound") {
+                app.show(.sound)
+                app.sound.record()
+            }
+        }
         Divider()
         Picker("Translate to", selection: $app.preferences.translateTo) {
             Text("Off").tag(String?.none)
@@ -111,8 +126,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Never leave the Mac muted.
-    func applicationWillTerminate(_ notification: Notification) { app.dictation.discard() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard app.sound.hasChanges else { return .terminateNow }
+        app.show(.sound)
+        Task {
+            guard await app.sound.settle() else { return }
+            app.sound.forget()
+            NSApp.terminate(nil)
+        }
+        return .terminateCancel
+    }
+
+    /// Never leave the Mac muted, or a recording without its end.
+    func applicationWillTerminate(_ notification: Notification) {
+        app.dictation.discard()
+        app.sound.forget()
+    }
 
     @objc private func windowIsKey(_ notification: Notification) {
         if let window = notification.object as? NSWindow, Self.isMain(window) { NSApp.setActivationPolicy(.regular) }
@@ -123,5 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
     }
 
-    private static func isMain(_ window: NSWindow) -> Bool { window.identifier?.rawValue.hasPrefix("main") == true }
+    /// The main window while it's open, also when another app is in front.
+    static var window: NSWindow? { NSApp.windows.first { $0.isVisible && isMain($0) } }
+    static func isMain(_ window: NSWindow) -> Bool { window.identifier?.rawValue.hasPrefix("main") == true }
 }

@@ -3,7 +3,7 @@ import Foundation
 import SpeechEngine
 import Synchronization
 
-/// Records a microphone as 16 kHz mono.
+/// Records a microphone in mono: at 16 kHz into memory for recognition, or wherever `sink` puts it.
 nonisolated final class Recorder: Sendable {
     enum Failure: LocalizedError {
         case noMicrophone
@@ -17,6 +17,15 @@ nonisolated final class Recorder: Sendable {
     private struct Input: @unchecked Sendable {
         var engine: AVAudioEngine?
         var playback: Task<Void, Never>?
+    }
+
+    private let rate: Double
+    /// Takes the sound instead of memory, on the audio system's thread.
+    private let sink: (@Sendable (UnsafeBufferPointer<Float>) -> Void)?
+
+    init(rate: Int = 16_000, sink: (@Sendable (UnsafeBufferPointer<Float>) -> Void)? = nil) {
+        self.rate = Double(rate)
+        self.sink = sink
     }
 
     private let state = Mutex(State())
@@ -46,11 +55,11 @@ nonisolated final class Recorder: Sendable {
         }
         let format = node.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noMicrophone }
-        let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+        let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
         guard let converter = AVAudioConverter(from: format, to: target) else { throw Failure.noMicrophone }
         let resampler = converter
-        node.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * 16_000 / format.sampleRate) + 32
+        node.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, rate] buffer, _ in
+            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * rate / format.sampleRate) + 32
             guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
             nonisolated(unsafe) var pending: AVAudioPCMBuffer? = buffer
             resampler.convert(to: out, error: nil) { _, status in
@@ -95,8 +104,9 @@ nonisolated final class Recorder: Sendable {
         var sum: Float = 0
         for sample in new { sum += sample * sample }
         let decibels = max(20 * log10(max((sum / Float(new.count)).squareRoot(), 1e-6)), Self.silence)
+        sink?(new)
         state.withLock {
-            $0.samples.append(contentsOf: new)
+            if sink == nil { $0.samples.append(contentsOf: new) }
             $0.decibels = decibels
         }
     }
@@ -104,11 +114,13 @@ nonisolated final class Recorder: Sendable {
     #if TRIAL
         /// Plays a file as if it were being spoken, for trying dictation without a microphone.
         private func play(_ url: URL) {
-            let task = Task.detached { [weak self] in
-                guard let audio = try? await MediaDecoder.samples(from: url) else { return }
-                for start in stride(from: 0, to: audio.count, by: 1600) {
+            let task = Task.detached { [weak self, rate] in
+                guard var audio = try? await MediaDecoder.samples(from: url) else { return }
+                let times = Int(rate) / 16_000
+                if times > 1 { audio = audio.flatMap { repeatElement($0, count: times) } }
+                for start in stride(from: 0, to: audio.count, by: 1600 * times) {
                     if Task.isCancelled { return }
-                    audio[start..<min(start + 1600, audio.count)].withUnsafeBufferPointer { self?.append($0) }
+                    audio[start..<min(start + 1600 * times, audio.count)].withUnsafeBufferPointer { self?.append($0) }
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }

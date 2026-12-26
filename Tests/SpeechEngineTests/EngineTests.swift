@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SpeechCore
 @testable import SpeechEngine
 
 /// Media files are made with ffmpeg, so these need it installed.
@@ -29,6 +30,27 @@ import Testing
         let middle = samples[8_000..<24_000]
         let crossings = zip(middle, middle.dropFirst()).filter { ($0 < 0) != ($1 < 0) }.count
         #expect((870...890).contains(crossings), "440 Hz crosses zero 880 times a second")
+    }
+
+    /// The editor's way in and out: a second cut from the middle, in every format.
+    @Test(arguments: [("a.wav", "-ac 1"), ("a.mp3", "-ac 2"), ("a.mkv", "-c:a libopus -ac 2")], SoundFormat.allCases)
+    func editedSoundIsSaved(_ from: (String, String), _ format: SoundFormat) async throws {
+        let url = try make(from.0, "-f lavfi -i sine=440:d=3:r=44100 \(from.1)")
+        let folder = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sound = SoundEdit(try await MediaDecoder.sound(from: url))
+        #expect(abs(sound.seconds - 3) < 0.1)
+        #expect(sound.isMono, "both channels are the same")
+        let edit = sound.replacing(48_000..<96_000)
+        // Over the original, as someone may well choose to.
+        let target = format == .wav && from.0 == "a.wav" ? url : folder.appending(path: "out." + format.rawValue)
+        try await SoundWriter.write(edit, to: target, as: format)
+        let samples = try await MediaDecoder.samples(from: target)
+        #expect(abs(Double(samples.count) / 16_000 - edit.seconds) < 0.1)
+        let middle = samples[2_000..<14_000]
+        let crossings = zip(middle, middle.dropFirst()).filter { ($0 < 0) != ($1 < 0) }.count
+        #expect((655...665).contains(crossings), "still 440 Hz: \(crossings)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == (target == url ? 1 : 2), "nothing left behind")
     }
 
     @Test(arguments: ["silent.mp4", "silent.mkv"]) func aVideoWithoutSoundSaysSo(_ name: String) async throws {

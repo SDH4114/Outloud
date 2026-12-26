@@ -68,10 +68,62 @@
                 print("policy", NSApp.activationPolicy().rawValue, "windows", windows, "alert", app.alert ?? "-", "model", app.preferences.model,
                     "phase", app.dictation.phase, "dictate", app.preferences.dictate as Any, "entries", app.history.entries.count, "spoken", app.spoken.map(\.code))
                 fflush(stdout)
+            case "sound": app.show(.sound); app.sound.open(URL(filePath: argument), plays: false)
+            case "key": key(argument)
+            case "drag":
+                // From x y to x y, in points from the window's top left corner.
+                guard let window = AppDelegate.window else { break }
+                let at = argument.split(separator: " ").compactMap { Double($0) }
+                for (type, i) in [(NSEvent.EventType.leftMouseDown, 0), (.leftMouseDragged, 2), (.leftMouseUp, 2)] {
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: at[i], y: window.frame.height - at[i + 1]), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                        clickCount: at.count > 4 ? Int(at[4]) : 1, pressure: 1)
+                    event.map { NSApp.postEvent($0, atStart: false) }
+                }
+            case "size":
+                let size = argument.split(separator: " ").compactMap { Double($0) }
+                AppDelegate.window?.setContentSize(NSSize(width: size[0], height: size[1]))
+            case "select":
+                let ends = argument.split(separator: " ").compactMap { Double($0) }.map { Int($0 * 48_000) }
+                app.sound.select(ends[0], ends[1])
+            case "seek": app.sound.seek(Int((Double(argument) ?? 0) * 48_000))
+            case "export": Task { print("exported", await app.sound.export(to: URL(filePath: argument))); fflush(stdout) }
+            case "sound-state":
+                let desk = app.sound!
+                print("sound", desk.phase, desk.name, "length", desk.edit.seconds, "clips", desk.edit.clips.count, "head", Double(desk.playhead) / 48_000,
+                    "selection", desk.selection.map { "\(Double($0.lowerBound) / 48_000)-\(Double($0.upperBound) / 48_000)" } ?? "-",
+                    "playing", desk.isPlaying, "speed", desk.speed, "changed", desk.hasChanges, "notice", desk.notice ?? "-", "recordings", desk.recordings.count,
+                    "visible", Double(desk.visible.count) / 48_000, "peak", desk.edit.loudness(0..<desk.edit.count).peak)
+                fflush(stdout)
             case "sample": sample(app)
             case "shot": shoot(to: URL(filePath: argument))
-            case "quit": NSApp.terminate(nil)
+            case "answer":
+                // 1000 is an alert's first button, 1001 the second, and so on.
+                if let window = AppDelegate.window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .init(Int(argument) ?? 0)) }
+            case "ask-quit": NSApp.terminate(nil)
+            case "quit": app.sound.forget(); NSApp.terminate(nil)
             default: print("Unknown command: \(command)")
+            }
+        }
+
+        /// Presses keys in the main window, like `⌘Z` or `Space`: the real way in, through the event queue.
+        private static func key(_ names: String) {
+            guard let window = AppDelegate.window else { return }
+            for name in names.split(separator: " ") {
+                var flags: NSEvent.ModifierFlags = []
+                if name.contains("⌘") { flags.insert(.command) }
+                if name.contains("⇧") { flags.insert(.shift) }
+                if name.contains("⌥") { flags.insert(.option) }
+                let key = name.filter { !"⌘⇧⌥".contains($0) }
+                // As if a Russian layout were on: the characters say nothing useful.
+                guard let code = (0..<UInt16(128)).first(where: { KeyNames.name($0) == key }),
+                    let event = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, characters: "ф", charactersIgnoringModifiers: "ф",
+                        isARepeat: false, keyCode: code)
+                else { print("No such key:", name); continue }
+                NSApp.postEvent(event, atStart: false)
             }
         }
 

@@ -8,6 +8,7 @@ public enum EngineError: LocalizedError, Equatable {
     case notLoaded
     case noAudio
     case unreadableFile(String)
+    case notSaved(String)
 
     public var errorDescription: String? {
         switch self {
@@ -17,6 +18,7 @@ public enum EngineError: LocalizedError, Equatable {
         case .notOnHub(let name): String(localized: "“\(name)” can’t be found on Hugging Face.")
         case .notLoaded: String(localized: "No model is loaded.")
         case .noAudio: String(localized: "This file has no sound.")
+        case .notSaved(let name): String(localized: "“\(name)” couldn’t be saved.")
         case .unreadableFile(let name):
             MediaDecoder.ffmpegURL() == nil
                 ? String(localized: "“\(name)” can’t be read. Installing ffmpeg adds support for more formats.")

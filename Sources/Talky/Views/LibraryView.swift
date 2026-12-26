@@ -99,7 +99,7 @@ struct LibraryView: View {
 }
 
 /// A round button with a line about what it does.
-private struct Strip<Title: View, Hint: View, Side: View>: View {
+struct Strip<Title: View, Hint: View, Side: View>: View {
     let icon: String
     let action: LocalizedStringKey
     let press: () -> Void
@@ -313,5 +313,6 @@ struct OriginalFileButtons: View {
     var body: some View {
         Button("Show in Finder", systemImage: "folder") { app.openOriginal(of: entry) }
         Button("Play Original", systemImage: "play") { app.openOriginal(of: entry, play: true) }
+        Button("Open in the Sound Editor", systemImage: "waveform") { app.editOriginal(of: entry) }
     }
 }

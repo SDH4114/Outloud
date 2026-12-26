@@ -6,11 +6,14 @@ Dictation and transcription for macOS that runs entirely on your Mac. Hold a key
 
 ![Models with grades for the languages you speak](docs/images/models.png)
 
+![The sound editor](docs/images/sound.png)
+
 ## What it does
 
 - **Dictation in any app.** The words show up on screen while you talk; the final text is typed when you let go.
 - **Any language Whisper knows**, told from the speech itself, also when you switch between sentences.
 - **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times, export to TXT, SRT and VTT, and lead back to the original file.
+- **Sound editor.** Open any video or audio file just to listen, or record the microphone without turning it into text. Cut, paste, fade, even out the volume, shorten long pauses, all with the keyboard if you like. The original file never changes; export to M4A, WAV, FLAC or (with ffmpeg) MP3.
 - **Translation.** Speak one language, get another typed. Done by Apple's translator on this Mac; languages it doesn't know, such as Azerbaijani, need an assistant that does.
 - **Models**: seven to choose from, with speed and a grade for each language you speak, or bring your own Whisper model: a folder, or a Hugging Face repository.
 - **Voice inbox.** A second shortcut adds a thought to today's note in a folder of your choice, such as an Obsidian vault.
@@ -27,7 +30,7 @@ Editing by voice, styles and some translations need a language model: Apple's on
 
 - A Mac with Apple silicon, macOS 26 or later.
 - To build: Xcode 26 or later with the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
-- Optional: `brew install ffmpeg` for MKV, WebM and other formats macOS can't read.
+- Optional: `brew install ffmpeg` for MKV, WebM and other formats macOS can't read, and for exporting MP3.
 
 ## Build and install
 
@@ -53,7 +56,9 @@ Without a signing certificate the app is signed ad hoc, and macOS may ask for bo
 | Edit selected text | ⌃⌥Space |
 | Cancel | Escape |
 
-Everything can be changed in the main window: shortcuts, languages, translation and sound under General, the overlay and how text is put in under Advanced. The interface is in English or Russian.
+In the sound editor: Space plays, dragging selects, ⌫ deletes, T keeps only the selection, P shortens pauses, N evens out the volume, R records, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings are kept in `~/Library/Application Support/Talky/Recordings`.
+
+Everything else can be changed in the main window: shortcuts, languages, translation and sound under General, the overlay and how text is put in under Advanced. The interface is in English or Russian.
 
 Your own model must be a multilingual Whisper with `.safetensors` files. `.gguf` and `.bin` files, and other kinds of model such as Parakeet, don't work.
 

@@ -48,6 +48,7 @@ final class AppModel {
 
     private(set) var dictation: Dictation!
     private(set) var files: FileQueue!
+    private(set) var sound: SoundDesk!
     @ObservationIgnored let engine = WhisperEngine()
     @ObservationIgnored let typist = Typist()
     @ObservationIgnored let projectWords = ProjectWords()
@@ -74,6 +75,7 @@ final class AppModel {
         spoken = LanguageUse.of(history.entries)
         dictation = Dictation(app: self)
         files = FileQueue(app: self)
+        sound = SoundDesk(app: self)
     }
 
     func launch() {
@@ -110,6 +112,7 @@ final class AppModel {
                 shortcuts.reset()
                 return dictation.finish()
             }
+            sound.pause()
             dictation.start(purpose)
             overlay?.show()
             if dictation.phase == .listening { shortcuts.catchEscape(true) }
@@ -346,12 +349,21 @@ final class AppModel {
         }
     }
 
+    private func original(of entry: HistoryEntry) -> URL? {
+        if let file = entry.file { return file }
+        alert = String(localized: "“\(entry.source ?? "")” can’t be found. It may have been deleted, or its disk isn’t connected.")
+        return nil
+    }
+
+    func editOriginal(of entry: HistoryEntry) {
+        guard let file = original(of: entry) else { return }
+        show(.sound)
+        sound.open(file)
+    }
+
     /// Finds an original file in the Finder, or plays it.
     func openOriginal(of entry: HistoryEntry, play: Bool = false) {
-        guard let file = entry.file else {
-            alert = String(localized: "“\(entry.source ?? "")” can’t be found. It may have been deleted, or its disk isn’t connected.")
-            return
-        }
+        guard let file = original(of: entry) else { return }
         if play { NSWorkspace.shared.open(file) } else { NSWorkspace.shared.activateFileViewerSelecting([file]) }
     }
 
