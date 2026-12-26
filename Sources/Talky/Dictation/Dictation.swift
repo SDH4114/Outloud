@@ -146,9 +146,11 @@ final class Dictation {
         }
     }
 
-    /// The final reading of the current stretch, with words from other languages spelled as they were on screen.
+    /// The final reading of the current stretch, with words from other languages spelled as they were on screen,
+    /// and without what the model makes up in silence.
     private func keepingWords(_ stretch: Transcript) -> Transcript {
         var stretch = stretch
+        if TextCleanup.isInvention(stretch.text) { stretch.segments = [] }
         for i in stretch.segments.indices { stretch.segments[i].text = ForeignWords.keep(from: live.words, in: stretch.segments[i].text) }
         return stretch
     }
@@ -198,7 +200,7 @@ final class Dictation {
             if TextCleanup.isInvention(heard.text) { heard.segments = [] }
             guard !heard.text.isEmpty else { return notify(String(localized: "Didn’t catch that")) }
 
-            var text = heard.text
+            var text = TextCleanup.removeInventedEnding(heard.text)
             if app.preferences.removesHesitations { text = TextCleanup.removeHesitations(text) }
             text = Snippets.expand(text, with: app.preferences.snippets)
             let duration = Double(samples.count) / 16_000

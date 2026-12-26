@@ -18,6 +18,12 @@ public enum TextCleanup {
         "izlədiyiniz üçün təşəkkürlər", "izlediğiniz için teşekkürler", "altyazı mk",
     ]
 
+    /// Those that also turn up behind real words, in the silence at the end. The others may well have been said.
+    static let endings: Set<String> = [
+        "субтитры сделал dimatorzok", "субтитры создавал dimatorzok", "продолжение следует",
+        "редактор субтитров асемкин корректор аегорова", "altyazı mk",
+    ]
+
     public static func removeHesitations(_ text: String) -> String {
         let words = text.split(separator: " ", omittingEmptySubsequences: true)
         var kept: [String] = []
@@ -44,9 +50,19 @@ public enum TextCleanup {
 
     /// Whether the whole text is one of the phrases the model makes up when nobody speaks.
     public static func isInvention(_ text: String) -> Bool {
-        let bare = String(text.lowercased().unicodeScalars.filter {
-            CharacterSet.alphanumerics.contains($0) || $0 == " "
-        }).split(separator: " ").joined(separator: " ")
-        return inventions.contains(bare)
+        inventions.contains(bare(text))
+    }
+
+    /// Drops a made-up sentence from the end of what was really said.
+    public static func removeInventedEnding(_ text: String) -> String {
+        let end = text.lastIndex { !$0.isWhitespace && !$0.isPunctuation } ?? text.startIndex
+        guard let stop = text[..<end].lastIndex(where: { ".?!…\n".contains($0) }) else { return text }
+        let start = text.index(after: stop)
+        return endings.contains(bare(String(text[start...]))) ? String(text[..<start]).trimmingCharacters(in: .whitespacesAndNewlines) : text
+    }
+
+    private static func bare(_ text: String) -> String {
+        String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " })
+            .split(separator: " ").joined(separator: " ")
     }
 }

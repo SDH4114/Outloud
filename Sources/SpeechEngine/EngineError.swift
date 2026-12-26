@@ -13,8 +13,8 @@ public enum EngineError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .modelIncomplete(let name): String(localized: "The model “\(name)” is missing files.")
-        case .unsupportedModel(let name): String(localized: "“\(name)” isn’t a multilingual Whisper model.")
-        case .otherFormat(let name): String(localized: "“\(name)” is in another format. Talky reads Whisper models as .safetensors, not .gguf or .bin.")
+        case .unsupportedModel(let name): String(localized: "“\(name)” isn’t a multilingual Whisper or a Parakeet TDT model.")
+        case .otherFormat(let name): String(localized: "“\(name)” is in another format. Talky reads models as .safetensors, not .gguf or .bin.")
         case .notOnHub(let name): String(localized: "“\(name)” can’t be found on Hugging Face.")
         case .notLoaded: String(localized: "No model is loaded.")
         case .noAudio: String(localized: "This file has no sound.")

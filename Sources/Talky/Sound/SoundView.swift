@@ -5,6 +5,7 @@ import SwiftUI
 struct SoundView: View {
     let app: AppModel
     @State private var keys = KeyWatcher()
+    @State private var isRenaming = false
 
     private var desk: SoundDesk { app.sound }
 
@@ -21,6 +22,7 @@ struct SoundView: View {
         .navigationTitle(desk.phase == .ready ? Text(verbatim: desk.name) : Text("Sound"))
         .navigationSubtitle(desk.hasChanges ? Text("Not exported") : Text(verbatim: ""))
         .toolbar { toolbar }
+        .renames($isRenaming, "Rename the recording", from: desk.name) { name in desk.openRecording.map { desk.rename($0, to: name) } }
         .onAppear {
             desk.findRecordings()
             keys.start(desk)
@@ -43,6 +45,9 @@ struct SoundView: View {
             ToolbarItemGroup {
                 CommandButton(desk: desk, command: .undo)
                 CommandButton(desk: desk, command: .redo)
+            }
+            if desk.openRecording != nil {
+                ToolbarItem { Button("Rename…", systemImage: "pencil") { isRenaming = true }.help("Rename…") }
             }
             ToolbarItemGroup {
                 CommandButton(desk: desk, command: .help)
@@ -115,14 +120,19 @@ private struct RecordingRow: View {
     let app: AppModel
     let recording: SoundDesk.Recording
     @State private var isHovered = false
+    @State private var isRenaming = false
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(isHovered ? AnyShapeStyle(Color.voice) : AnyShapeStyle(.tertiary))
+            if recording.isNamed { Text(verbatim: recording.name).lineLimit(1).truncationMode(.middle) }
             Text(recording.date, format: .dateTime.day().month(.wide).hour().minute())
+                .foregroundStyle(recording.isNamed ? .secondary : .primary).lineLimit(1).layoutPriority(1)
             Spacer()
             Text(SoundClock.text(Int(recording.seconds * Double(SoundSource.rate)), decimals: 0)).monospacedDigit().foregroundStyle(.secondary)
             if isHovered {
+                Button("Rename…", systemImage: "pencil") { isRenaming = true }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Rename…")
                 Button("Export a copy…", systemImage: "square.and.arrow.up") { app.exportCopy(of: recording.url) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help("Export a copy…")
                 Button("Move to Trash", systemImage: "trash") { app.sound.trash(recording) }
@@ -139,10 +149,12 @@ private struct RecordingRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .contextMenu { actions }
+        .renames($isRenaming, "Rename the recording", from: recording.name) { app.sound.rename(recording, to: $0) }
     }
 
     @ViewBuilder private var actions: some View {
         Button("Open", systemImage: "play") { app.sound.open(recording.url) }
+        Button("Rename…", systemImage: "pencil") { isRenaming = true }
         Button("Get the text", systemImage: "text.quote") {
             app.files.add([recording.url])
             app.show(.files)

@@ -20,7 +20,11 @@ struct WordsView: View {
             } header: {
                 Text("Your words")
             } footer: {
-                Text("Spell them the way they should be typed. Recognition will lean towards them.")
+                if app.chosenModel?.takesHints == false {
+                    Text("Parakeet can’t be given words. They work with Whisper models.")
+                } else {
+                    Text("Spell them the way they should be typed. Recognition will lean towards them.")
+                }
             }
 
             Section {

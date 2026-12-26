@@ -413,6 +413,12 @@ final class AppModel {
         }
     }
 
+    /// An empty name takes the user's own away.
+    func rename(_ entry: HistoryEntry, to text: String) {
+        let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        attempt { try history.rename(entry.id, to: title.isEmpty ? nil : title) }
+    }
+
     private func original(of entry: HistoryEntry) -> URL? {
         if let file = entry.file { return file }
         alert = String(localized: "“\(entry.source ?? "")” can’t be found. It may have been deleted, or its disk isn’t connected.")
@@ -422,8 +428,8 @@ final class AppModel {
     // MARK: - Exporting
 
     func export(_ entry: HistoryEntry, as format: ExportFormat) {
-        let name = entry.kind == .file ? ((entry.source ?? String(localized: "File")) as NSString).deletingPathExtension
-            : String(localized: "Dictation") + " " + entry.date.formatted(.iso8601.year().month().day())
+        let name = entry.title.flatMap(FileName.clean) ?? (entry.kind == .file ? ((entry.source ?? String(localized: "File")) as NSString).deletingPathExtension
+            : String(localized: "Dictation") + " " + entry.date.formatted(.iso8601.year().month().day()))
         let text = format == .text ? entry.output ?? SubtitleWriter.paragraphs(entry.transcript) : SubtitleWriter.render(entry.transcript, as: format)
         save(as: name + "." + (format == .timestamped ? "txt" : format.rawValue)) { try Data(text.utf8).write(to: $0, options: .atomic) }
     }

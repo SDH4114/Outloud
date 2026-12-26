@@ -46,6 +46,21 @@ All 36 clips again on 25 December, any language allowed, with the language check
 
 Medium is no faster than turbo and makes more mistakes; large-v3 is much slower and about as accurate. Both are offered because people look for them, and described as such.
 
+### Parakeet
+
+Measured on 27 December in our own MLX port, next to turbo in the same run. 24 clips in English and Russian; v2 and 110M know only English, so 12.
+
+| Model | Size | Median | Speed | WER en | WER ru |
+|---|---|---|---|---|---|
+| whisper turbo 4-bit | 466 MB | 596 ms | 13.8 | 5.5% | 4.2% |
+| parakeet v3 4-bit | 472 MB | 82 ms | 105 | 5.1% | 7.9% |
+| parakeet v3 8-bit | 744 MB | 83 ms | 93 | 6.0% | 8.8% |
+| parakeet ultra | 1254 MB | 99 ms | 81 | 6.0% | 5.6% |
+| parakeet v2 4-bit | 466 MB | 76 ms | 105 | 5.1% | – |
+| parakeet 110M | 459 MB | 51 ms | 134 | 6.5% | – |
+
+About seven times faster than turbo, as accurate in English and less so in Russian. An hour of speech takes 47 s, with a memory peak of 1.8 GB. 8-bit gains nothing over 4-bit, so the app doesn't offer it. Outside its 25 European languages v3 writes nonsense (every word wrong in Arabic, Hebrew, Hindi, Japanese, Korean, Turkish and Chinese), which is why turbo stays the default. On the 17 mixed sentences it gets 35% of the Russian ones' words wrong, ultra 25.5%, turbo 10%. Ultra ran at another moment, next to v3 at 83 times real time: they are equally fast.
+
 ## Live text
 
 Encoding only the audio plus some silence is quicker than a whole window. With 2 s of silence the model often said everything twice and made more mistakes; from 26 December it is 6 s. All 36 clips, then 17 short sentences mixing two languages (13 with English words read by a Russian, German or Spanish voice, 4 spliced from two voices):

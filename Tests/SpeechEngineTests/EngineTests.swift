@@ -94,3 +94,21 @@ import SpeechCore
         }
     }
 }
+
+@Suite struct ParakeetTests {
+    private func config(durations: String = "[0,1,2,3,4]", causal: Bool = false, norm: String = "batch_norm") -> Data {
+        Data("""
+            {"model_defaults": {"tdt_durations": \(durations)}, "preprocessor": {"features": 128, "n_fft": 512},
+             "encoder": {"n_layers": 24, "d_model": 1024, "n_heads": 8, "subsampling_factor": 8, "conv_kernel_size": 9, "subsampling": "dw_striding",
+                         "self_attention_model": "rel_pos", "conv_norm_type": "\(norm)", "causal_downsampling": \(causal)},
+             "joint": {"vocabulary": ["a"]}, "decoder": {"prednet": {"pred_rnn_layers": 2}}, "quantization": {"group_size": 64, "bits": 4}}
+            """.utf8)
+    }
+
+    @Test func onlyWhatRunsIsAccepted() {
+        #expect(ParakeetConfig.read(config())?.quantization?.bits == 4)
+        #expect(ParakeetConfig.read(config(durations: "null")) == nil, "says nothing about how long a token lasts")
+        #expect(ParakeetConfig.read(config(causal: true, norm: "layer_norm")) == nil, "a streaming model")
+        #expect(ParakeetConfig.read(Data(#"{"n_mels": 128, "model_type": "whisper"}"#.utf8)) == nil)
+    }
+}

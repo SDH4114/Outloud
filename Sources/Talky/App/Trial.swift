@@ -91,6 +91,8 @@
             case "export": Task { print("exported", await app.sound.export(to: URL(filePath: argument))); fflush(stdout) }
             case "add": app.sound.add(URL(filePath: argument), atEnd: true)
             case "delete-first": app.delete(Set(app.history.entries.prefix(1).map(\.id)))
+            case "rename-first": app.history.entries.first.map { app.rename($0, to: argument) }
+            case "rename-recording": app.sound.recordings.first.map { app.sound.rename($0, to: argument) }
             case "undelete": app.undelete()
             case "copy-over":
                 let paths = argument.split(separator: " ").map { URL(filePath: String($0)) }

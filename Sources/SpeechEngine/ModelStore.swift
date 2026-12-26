@@ -8,7 +8,7 @@ public struct SpeechModel: Identifiable, Hashable, Sendable {
     public let name: String
     public let detail: String
     public let megabytes: Int
-    /// Share of words written wrong, in percent, over the languages measured (docs/benchmarks.md). `nil` when never measured.
+    /// Share of words written wrong, in percent, over the languages measured that it knows (docs/benchmarks.md). `nil` when never measured.
     public let errors: Double?
     /// Seconds of speech written per second on an M3 Pro; zero when never measured.
     public let speed: Double
@@ -23,6 +23,8 @@ public struct SpeechModel: Identifiable, Hashable, Sendable {
     }
 
     public var isFolder: Bool { id.hasPrefix("/") }
+    /// Parakeet can't be told what to expect: neither the user's words nor their languages.
+    public var takesHints: Bool { !name.localizedCaseInsensitiveContains("parakeet") }
 }
 
 /// Finds, downloads and deletes models, in the cache that Hugging Face tools share.
@@ -66,6 +68,13 @@ public enum ModelStore {
         try FileManager.default.removeItem(at: folder)
     }
 
+    /// Multilingual Whisper, or Parakeet TDT.
+    private static func canRun(_ config: Data) -> Bool {
+        if ParakeetConfig.read(config) != nil { return true }
+        guard let dimensions = try? JSONDecoder().decode(WhisperDimensions.self, from: config) else { return false }
+        return WhisperTokens.languageCount(vocabulary: dimensions.vocabulary) != nil
+    }
+
     /// Checks that `folder` holds a model this engine can run, and returns its size in megabytes.
     public static func inspect(_ folder: URL) throws -> Int {
         let names = contents(of: folder)
@@ -74,9 +83,7 @@ public enum ModelStore {
                 ? EngineError.otherFormat(folder.lastPathComponent) : EngineError.modelIncomplete(folder.lastPathComponent)
         }
         let config = try Data(contentsOf: folder.appending(path: "config.json"))
-        guard let dimensions = try? JSONDecoder().decode(WhisperDimensions.self, from: config),
-            WhisperTokens.languageCount(vocabulary: dimensions.vocabulary) != nil
-        else { throw EngineError.unsupportedModel(folder.lastPathComponent) }
+        guard canRun(config) else { throw EngineError.unsupportedModel(folder.lastPathComponent) }
         guard isComplete(folder) else { throw EngineError.otherFormat(folder.lastPathComponent) }
         return size(of: folder, names)
     }
@@ -93,9 +100,7 @@ public enum ModelStore {
         struct File: Decodable { let path: String; let size: Int? }
         let listed = try JSONDecoder().decode([File].self, from: await fetch("api/models/\(id)/tree/main"))
         guard listed.contains(where: { $0.path == "config.json" }) else { throw EngineError.otherFormat(id) }
-        guard let dimensions = try? JSONDecoder().decode(WhisperDimensions.self, from: await fetch("\(id)/resolve/main/config.json")),
-            WhisperTokens.languageCount(vocabulary: dimensions.vocabulary) != nil
-        else { throw EngineError.unsupportedModel(id) }
+        guard canRun(try await fetch("\(id)/resolve/main/config.json")) else { throw EngineError.unsupportedModel(id) }
         let wanted = listed.filter { file in
             file.path == "model.safetensors" || file.path == "weights.safetensors"
                 || file.path.hasPrefix("model-") && file.path.hasSuffix(".safetensors")
@@ -104,7 +109,7 @@ public enum ModelStore {
         return wanted.reduce(0) { $0 + ($1.size ?? 0) } / 1_000_000
     }
 
-    /// Whisper models that other tools left in the shared cache.
+    /// Speech models that other tools left in the shared cache.
     public static func others(besides known: Set<String>) -> [(id: String, megabytes: Int)] {
         contents(of: HubCache.default.cacheDirectory).compactMap { name in
             guard name.hasPrefix("models--") else { return nil }
@@ -153,6 +158,22 @@ extension SpeechModel {
     /// The figures come from docs/benchmarks.md.
     public static let all = [
         standard,
+        SpeechModel(
+            id: "transcriber-app/parakeet-tdt-0.6b-v3-mlx-4bit", name: "Parakeet v3",
+            detail: "By NVIDIA. Several times faster than Whisper, for 25 European languages only", megabytes: 472,
+            errors: 6.5, speed: 105.4),
+        SpeechModel(
+            id: "selcukkubur/parakeet-ultra-mlx", name: "Parakeet Ultra",
+            detail: "v3 trained further by Moondream. Better at mixed languages, just as fast", megabytes: 1254,
+            errors: 5.8, speed: 80.8),
+        SpeechModel(
+            id: "transcriber-app/parakeet-tdt-0.6b-v2-mlx-4bit", name: "Parakeet v2",
+            detail: "By NVIDIA. English only, as fast as v3", megabytes: 466,
+            errors: 5.1, speed: 105.4),
+        SpeechModel(
+            id: "mlx-community/parakeet-tdt_ctc-110m", name: "Parakeet 110M",
+            detail: "By NVIDIA. English only, the fastest of all", megabytes: 459,
+            errors: 6.5, speed: 133.7),
         SpeechModel(
             id: "mlx-community/whisper-large-v3-turbo-asr-8bit", name: "Whisper Turbo, precise",
             detail: "Slightly slower, better with less common languages", megabytes: 867,

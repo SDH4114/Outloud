@@ -234,3 +234,28 @@ struct PermissionRows: View {
         }
     }
 }
+
+extension View {
+    /// Asks for a new name.
+    func renames(_ isAsking: Binding<Bool>, _ title: LocalizedStringKey, from name: String, to save: @escaping (String) -> Void) -> some View {
+        modifier(Renaming(isAsking: isAsking, title: title, name: name, save: save))
+    }
+}
+
+private struct Renaming: ViewModifier {
+    @Binding var isAsking: Bool
+    let title: LocalizedStringKey
+    let name: String
+    let save: (String) -> Void
+    @State private var text = ""
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isAsking) { if isAsking { text = name } }
+            .alert(title, isPresented: $isAsking) {
+                TextField("Name", text: $text)
+                Button("Rename") { save(text) }
+                Button("Cancel", role: .cancel) {}
+            }
+    }
+}

@@ -9,6 +9,7 @@ struct TranscriptView: View {
     let close: () -> Void
     @State private var showsTimes: Bool
     @State private var copied = false
+    @State private var isRenaming = false
 
     init(app: AppModel, entry: HistoryEntry, close: @escaping () -> Void) {
         self.app = app
@@ -18,7 +19,7 @@ struct TranscriptView: View {
     }
 
     private var title: String {
-        entry.kind == .file ? entry.source ?? String(localized: "File") : entry.date.formatted(date: .long, time: .shortened)
+        entry.title ?? (entry.kind == .file ? entry.source ?? String(localized: "File") : entry.date.formatted(date: .long, time: .shortened))
     }
 
     var body: some View {
@@ -56,6 +57,7 @@ struct TranscriptView: View {
                 if entry.bookmark != nil { ToolbarItemGroup { OriginalFileButtons(app: app, entry: entry) } }
                 ToolbarItem { Toggle("Times", systemImage: "clock", isOn: $showsTimes) }
             }
+            ToolbarItem { Button("Rename…", systemImage: "pencil") { isRenaming = true }.help("Rename…") }
             ToolbarItem {
                 Menu("Export", systemImage: "square.and.arrow.up") { ExportButtons(app: app, entry: entry) }
             }
@@ -66,6 +68,7 @@ struct TranscriptView: View {
                     .keyboardShortcut("c", modifiers: [.command, .shift])
             }
         }
+        .renames($isRenaming, "Name this entry", from: entry.title ?? "") { app.rename(entry, to: $0) }
         .onExitCommand(perform: close)
     }
 

@@ -232,6 +232,7 @@ private struct EntryRow: View {
     let open: () -> Void
     @State private var isHovered = false
     @State private var copied = false
+    @State private var isRenaming = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -239,6 +240,7 @@ private struct EntryRow: View {
                 .font(.callout.monospacedDigit()).foregroundStyle(.tertiary)
                 .frame(width: 52, alignment: .trailing)
             VStack(alignment: .leading, spacing: 5) {
+                if let title = entry.title { Text(verbatim: title).fontWeight(.semibold).lineLimit(1) }
                 Text(entry.text.isEmpty ? String(localized: "No speech") : String(entry.text.prefix(600)))
                     .font(.page(16)).lineSpacing(4).lineLimit(entry.kind == .file ? 3 : 6)
                     .foregroundStyle(entry.text.isEmpty ? .secondary : .primary)
@@ -271,11 +273,13 @@ private struct EntryRow: View {
         .contextMenu {
             Button("Copy", action: copy)
             Button("Open", action: open)
+            Button("Rename…") { isRenaming = true }
             Menu("Export") { ExportButtons(app: app, entry: entry) }
             if entry.bookmark != nil { OriginalFileButtons(app: app, entry: entry) }
             Divider()
             Button("Delete", role: .destructive) { app.delete([entry.id]) }
         }
+        .renames($isRenaming, "Name this entry", from: entry.title ?? "") { app.rename(entry, to: $0) }
     }
 
     private var details: String {

@@ -27,8 +27,8 @@ struct ModelsView: View {
     /// Smaller comes first. What was never measured goes last.
     private func rank(_ model: SpeechModel) -> Double {
         switch order {
-        // The recommended one, then by accuracy.
-        case .best: model == .standard ? 0 : model.errors ?? .infinity
+        // As the catalogue lists them, then the user's own.
+        case .best: SpeechModel.all.firstIndex(of: model).map(Double.init) ?? .infinity
         case .accuracy: model.errors ?? .infinity
         case .speed: model.speed == 0 ? .infinity : -model.speed
         case .size: Double(model.megabytes)
@@ -62,7 +62,7 @@ struct ModelsView: View {
                 .padding(.bottom, 6)
                 .background(.background.secondary.opacity(0.6), in: .rect(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator))
-                Text("Drop a folder with a Whisper model here to add it.").font(.callout).foregroundStyle(.secondary)
+                Text("Drop a folder with a Whisper or Parakeet model here to add it.").font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: 860)
             .padding(.horizontal, 28).padding(.vertical, 20)
@@ -91,7 +91,7 @@ struct ModelsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its name or address. Any multilingual Whisper model with .safetensors files works.")
+            Text("Its name or address. Any multilingual Whisper or Parakeet TDT model with .safetensors files works.")
         }
     }
 
@@ -284,7 +284,7 @@ private struct Legend: View {
             .popover(isPresented: $isOpen, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Accuracy").font(.headline)
-                    Text("How few mistakes a model makes in recordings in several languages. Every model does better in widely spoken languages; for rarer ones take a more accurate model.").foregroundStyle(.secondary)
+                    Text("How few mistakes a model makes in recordings in several languages. Every model does better in widely spoken languages; for rarer ones take a more accurate model. One that knows only some languages is judged by those.").foregroundStyle(.secondary)
                     Text("Speed").font(.headline).padding(.top, 4)
                     Text("Measured on a MacBook Pro M3 Pro on battery. A dash means it was never measured.").foregroundStyle(.secondary)
                 }

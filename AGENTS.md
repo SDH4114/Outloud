@@ -7,14 +7,14 @@ On-device dictation and transcription for the Mac, for anyone in any language. S
 Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with an editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history.
 
 ## Status
-Prototype, 0.4.0, in daily use by its author. Checked by driving the app with recorded speech (`scripts/trial.sh`). The agent can’t check a real microphone, the global modifier shortcut or typing into other apps, which need permissions only the user can give.
+Prototype, 0.5.0, in daily use by its author. Checked by driving the app with recorded speech (`scripts/trial.sh`). The agent can’t check a real microphone, the global modifier shortcut or typing into other apps, which need permissions only the user can give.
 
 ## Stack
 Swift 6, SwiftUI + AppKit, macOS 26+, Apple silicon. MLX Swift, swift-transformers (tokenizer), swift-huggingface (downloads). Apple’s Translation, FoundationModels and NaturalLanguage. AVFoundation, ffmpeg as an optional fallback.
 
 ## Structure
 - `Core/`: package `SpeechCore`, pure logic without MLX or UI, with fast tests.
-- `Sources/SpeechEngine/`: Whisper on MLX (`Whisper/`), `WhisperEngine`, `MediaDecoder`, `SoundWriter` (export), `ModelStore`.
+- `Sources/SpeechEngine/`: Whisper (`Whisper/`) and Parakeet TDT (`Parakeet/`) on MLX, `WhisperEngine`, `MediaDecoder`, `SoundWriter` (export), `ModelStore`.
 - `Sources/Talky/`: the app. `App/` (`AppModel` ties it together, `Trial` drives it in tests), `Dictation/`, `Files/`, `Sound/` (the editor), `System/` (shortcuts, recorder, sound, typing, translator, assistant), `Views/`.
 - `Sources/talky-cli/`: transcribe and benchmark from the terminal.
 - `scripts/`, `Resources/` (Info.plist, entitlements, Russian in `ru.lproj`), `docs/` (benchmarks, design, plan).
@@ -22,7 +22,7 @@ Swift 6, SwiftUI + AppKit, macOS 26+, Apple silicon. MLX Swift, swift-transforme
 
 ## Architecture
 Shortcut → `ShortcutCenter` → `PressLogic` → `Dictation.start`. `Recorder` collects 16 kHz mono. `Dictation.preview` decodes the unfinished stretch over and over (`shortWindow`) into `LiveText`, and decodes a stretch for good once a pause ends it. On release only the tail is left; then cleanup, snippets, translation, style, history, `Typist`.
-`WhisperEngine` is an actor on its own thread. A window is decoded whole; if it has several phrases, each is asked for its language and those in another are decoded separately. When two languages are close, both are tried and the surer text wins.
+`WhisperEngine` is an actor on its own thread. A window is decoded whole; if it has several phrases, each is asked for its language and those in another are decoded separately. When two languages are close, both are tried and the surer text wins. It reads `config.json` to tell Parakeet from Whisper; Parakeet takes no prompt and no language, and none of the language checks apply.
 `LiveText` shows a word once two guesses agree on it. `ForeignWords` puts back words the final reading spelled in another alphabet than the overlay did.
 `LanguageUse` counts what was dictated in which language, in `Preferences.heard`, since the history forgets: it keeps the last `keepsLast` dictations and as many files.
 The sidebar has five rows; `RootView.Place` also holds the history’s filters and the pages behind Settings.
@@ -51,7 +51,10 @@ Files go through `FileQueue`, which waits between batches while someone dictates
 - Words in Latin letters get 3 logits more in languages with another alphabet, or “deploy” is written “деплой”. More than that harms plain speech.
 - A style that changes the language is dropped: Apple’s model likes to answer in the language of the instructions.
 - Never favour the last dictated language: it turned accented English into Russian. See `docs/benchmarks.md`.
-- Own models are multilingual Whisper `.safetensors` only. Removing one added as a folder never touches the folder.
+- Parakeet is offered but not the default: it writes nonsense outside its 25 languages.
+- Languages downloaded for translation belong to macOS and have no API to list them: `TranslationLanguages` reads the package names in `/System/Library/AssetsV2`.
+- Made-up phrases (`TextCleanup.inventions`) are dropped when they are a whole stretch; only subtitle credits and the like are also dropped behind real words.
+- Own models are multilingual Whisper or Parakeet TDT `.safetensors` only. Removing one added as a folder never touches the folder.
 - Apple’s translator first, the assistant for pairs it doesn’t know, and the original text with a notice if both fail. Apple’s on-device model doesn’t know Azerbaijani: it returned Russian unchanged.
 - The editor's keys go through an event monitor by key code, not menu shortcuts: single letters mustn't be taken from text fields, and must work in a Russian layout.
 - Sound recordings go straight to a WAV in the app's `Recordings` folder, so nothing is lost on a crash.

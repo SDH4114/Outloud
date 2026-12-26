@@ -16,6 +16,9 @@ final class SoundDesk {
         let date: Date
         let seconds: Double
         var id: URL { url }
+        var name: String { url.deletingPathExtension().lastPathComponent }
+        /// Whether the user named it: by itself a recording is called after its time.
+        var isNamed: Bool { name.wholeMatch(of: /.+ \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d/) == nil }
     }
 
     private struct Moment {
@@ -565,6 +568,26 @@ final class SoundDesk {
             let date = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
             return Recording(url: url, date: date, seconds: Double(file.length) / file.processingFormat.sampleRate)
         }.sorted { $0.date > $1.date }
+    }
+
+    /// The recording that is open, if it's one of the user's own.
+    var openRecording: Recording? {
+        phase == .ready ? recordings.first { $0.name == name && $0.url.lastPathComponent == original?.lastPathComponent } : nil
+    }
+
+    func rename(_ recording: Recording, to text: String) {
+        guard let name = FileName.clean(text), name != recording.name else { return }
+        let target = recording.url.deletingLastPathComponent().appending(path: name + ".wav")
+        // Changing only the case finds the file itself.
+        let isTaken = recordings.contains { $0.id != recording.id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        do {
+            guard !isTaken else { return app.alert = String(localized: "There’s already a recording called “\(name)”.") }
+            try FileManager.default.moveItem(at: recording.url, to: target)
+            if original == recording.url { (original, self.name) = (target, name) }
+        } catch {
+            app.alert = error.localizedDescription
+        }
+        findRecordings()
     }
 
     func trash(_ recording: Recording) {

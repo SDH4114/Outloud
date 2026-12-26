@@ -43,7 +43,7 @@ enum MelSpectrogram {
     }
 
     /// Slaney-style triangular filters, `[fft / 2 + 1, mels]`.
-    static func filterTable(_ mels: Int) -> [Float] {
+    static func filterTable(_ mels: Int, fft: Int = fft) -> [Float] {
         let logStep = log(6.4) / 27.0
         func toMel(_ hz: Double) -> Double { hz < 1000 ? hz * 3 / 200 : 15 + log(hz / 1000) / logStep }
         func toHz(_ mel: Double) -> Double { mel < 15 ? mel * 200 / 3 : 1000 * exp(logStep * (mel - 15)) }

@@ -83,6 +83,18 @@ import Testing
             source: source, duration: 1)
     }
 
+    @Test func namesAnEntry() throws {
+        var history = History(url: url)
+        let named = entry("первая")
+        try history.add(named)
+        try history.add(entry("вторая"))
+        try history.rename(named.id, to: "Идея для песни")
+        history = History(url: url)
+        #expect(history.search("песни").map(\.id) == [named.id])
+        try history.rename(named.id, to: nil)
+        #expect(History(url: url).entries.allSatisfy { $0.title == nil })
+    }
+
     @Test func survivesReopening() throws {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         var history = History(url: url)

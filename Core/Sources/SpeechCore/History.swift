@@ -11,6 +11,8 @@ public struct HistoryEntry: Codable, Sendable, Hashable, Identifiable {
     public var output: String?
     /// The app it was typed into, or the file it came from.
     public var source: String?
+    /// The user's own name for it.
+    public var title: String?
     /// Finds the original file again, even renamed or moved.
     public var bookmark: Data?
     /// Length of the audio, in seconds.
@@ -81,18 +83,26 @@ public struct History: Sendable {
         return Set((files.dropFirst(limit) + said.dropFirst(limit)).map(\.id))
     }
 
+    /// Gives an entry a name; `nil` takes it away.
+    public mutating func rename(_ id: UUID, to title: String?) throws {
+        guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[i].title = title
+        try save()
+    }
+
     public mutating func remove(_ ids: Set<UUID>) throws {
         entries.removeAll { ids.contains($0.id) }
         try save()
     }
 
-    /// Entries with every word of `query` somewhere in their text or source.
+    /// Entries with every word of `query` somewhere in their text, name or source.
     public func search(_ query: String) -> [HistoryEntry] {
         let words = query.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return entries }
         return entries.filter { entry in
             words.allSatisfy {
                 entry.text.localizedStandardContains($0) || entry.source?.localizedStandardContains($0) == true
+                    || entry.title?.localizedStandardContains($0) == true
             }
         }
     }

@@ -164,6 +164,24 @@ private func silence(_ seconds: Double) -> [Float] { [Float](repeating: 0.0003, 
         #expect(!TextCleanup.isInvention("Thanks for watching the kids"))
         #expect(!TextCleanup.isInvention(""))
     }
+
+    @Test(arguments: [
+        ("Добавь ещё моделей. Продолжение следует...", "Добавь ещё моделей."),
+        ("Всё. Субтитры сделал DimaTorzok", "Всё."),
+        ("Напиши, что продолжение следует.", "Напиши, что продолжение следует."),
+        ("Продолжение следует. А пока всё.", "Продолжение следует. А пока всё."),
+        ("That’s it. Thanks for watching!", "That’s it. Thanks for watching!"),
+        ("Привет", "Привет"), ("...", "..."), ("", ""),
+    ]) func inventedEndings(_ input: String, _ expected: String) {
+        #expect(TextCleanup.removeInventedEnding(input) == expected)
+    }
+
+    @Test(arguments: [
+        (" Идея для песни ", "Идея для песни"), ("a/b: c", "a-b- c"), ("..hidden", "hidden"), ("  ", nil), ("...", nil),
+        (String(repeating: "я", count: 300), String(repeating: "я", count: 120)),
+    ] as [(String, String?)]) func fileNames(_ input: String, _ expected: String?) {
+        #expect(FileName.clean(input) == expected)
+    }
 }
 
 @Suite struct SnippetTests {

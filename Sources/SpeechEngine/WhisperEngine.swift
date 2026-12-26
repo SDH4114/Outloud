@@ -35,18 +35,19 @@ public struct DecodeOptions: Sendable {
     }
 }
 
-/// Speech recognition: one Whisper model, one request at a time, all on the GPU.
+/// Speech recognition: one model, Whisper or Parakeet, one request at a time, all on the GPU.
 public actor WhisperEngine {
     private static let thread = InferenceThread(name: "talky.inference")
     public nonisolated var unownedExecutor: UnownedSerialExecutor { Self.thread.asUnownedSerialExecutor() }
 
     private var decoder: WhisperDecoder?
+    private var parakeet: Parakeet?
     public private(set) var loadedModel: URL?
     private var loading: (directory: URL, task: Task<Void, any Error>)?
 
     public init() {}
 
-    public var isLoaded: Bool { decoder != nil }
+    public var isLoaded: Bool { decoder != nil || parakeet != nil }
 
     /// Loads the model in `directory`, unless it is loaded already, and runs it once so that the
     /// first real request doesn't pay for compiling shaders.
@@ -63,6 +64,12 @@ public actor WhisperEngine {
     private func read(_ directory: URL) async throws {
         unload()
         Memory.cacheLimit = 512 << 20
+        if ParakeetConfig.read(try Data(contentsOf: directory.appending(path: "config.json"))) != nil {
+            parakeet = try Parakeet.load(from: directory)
+            loadedModel = directory
+            _ = try parakeet?.transcribe([Float](repeating: 0, count: 32_000))
+            return
+        }
         let network = try WhisperNetwork.load(from: directory)
         let tokens = try await WhisperTokens(directory: directory, vocabulary: network.dimensions.vocabulary)
         decoder = WhisperDecoder(network: network, tokens: tokens)
@@ -72,6 +79,7 @@ public actor WhisperEngine {
 
     public func unload() {
         decoder = nil
+        parakeet = nil
         loadedModel = nil
         Memory.clearCache()
     }
@@ -83,14 +91,22 @@ public actor WhisperEngine {
         beforeBatch: (@Sendable () async -> Void)? = nil,
         progress: (@Sendable (Double, Transcript) -> Void)? = nil
     ) async throws -> Transcript {
-        guard decoder != nil else { throw EngineError.notLoaded }
+        guard isLoaded else { throw EngineError.notLoaded }
         guard AudioChunker.hasSpeech(samples) else { return Transcript() }
         let chunks = AudioChunker().chunks(samples)
         var result = Transcript()
         var heard: [String: Int] = [:]
-        for start in stride(from: 0, to: chunks.count, by: max(1, options.batch)) {
+        for start in stride(from: 0, to: chunks.count, by: parakeet == nil ? max(1, options.batch) : 1) {
             await beforeBatch?()
             try Task.checkCancellation()
+            if let parakeet {
+                let range = chunks[start]
+                let tokens = try parakeet.transcribe(Array(samples[range]))
+                result.segments += phrases(tokens, of: parakeet, offset: Double(range.lowerBound) / 16_000, splits: options.timestamps)
+                result.language = Self.mainLanguage(of: result.text, among: options.languages)
+                progress?(Double(range.upperBound) / Double(samples.count), result)
+                continue
+            }
             let group = Array(chunks[start..<min(start + max(1, options.batch), chunks.count)])
             for (range, parts) in zip(group, try decodeWindows(group.map { samples[$0] }, options)) {
                 for part in parts {
@@ -229,6 +245,38 @@ public actor WhisperEngine {
             }
         }
         return rows
+    }
+
+    /// Parakeet doesn't say which language it heard.
+    private static func mainLanguage(of text: String, among codes: [String]) -> String? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.languageConstraints = codes.map(NLLanguage.init(rawValue:))
+        recognizer.processString(text)
+        return recognizer.dominantLanguage?.rawValue
+    }
+
+    /// Text with times: a new phrase after each sentence and each pause, and at a comma when it gets long.
+    private func phrases(_ tokens: [Parakeet.Token], of model: Parakeet, offset: Double, splits: Bool) -> [Segment] {
+        var result: [Segment] = []
+        var text = ""
+        var start = 0.0, end = 0.0
+        func close() {
+            let words = text.trimmingCharacters(in: .whitespaces)
+            if !words.isEmpty { result.append(Segment(start: offset + start, end: offset + end, text: words)) }
+            text = ""
+        }
+        for token in tokens {
+            let piece = model.text(token)
+            if splits, piece.hasPrefix(" "), let last = text.last {
+                let isOver = ".?!…".contains(last) || token.start - end > 0.8 || end - start > 6 && ",;:".contains(last) || end - start > 12
+                if isOver { close() }
+            }
+            if text.isEmpty { start = token.start }
+            text += piece
+            end = max(token.end, token.start)
+        }
+        close()
+        return result
     }
 
     private static let recognisable: Set<String> = [

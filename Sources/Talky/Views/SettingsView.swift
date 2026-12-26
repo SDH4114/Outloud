@@ -29,6 +29,7 @@ struct MainSettings: View {
             SettingsCard(title: "Languages") {
                 PreferredLanguages(app: app)
                 TranslationRow(app: app)
+                DownloadedLanguages()
             }
             HistoryCard(app: app)
             SettingsCard(title: "More") {
@@ -336,6 +337,31 @@ private struct TranslationRow: View {
         }
         missing = found
     }
+}
+
+/// The languages the Mac has for translation, and where they are.
+private struct DownloadedLanguages: View {
+    @State private var languages = TranslationLanguages()
+
+    var body: some View {
+        SettingRow(
+            title: "Downloaded for translation",
+            info: "macOS keeps these languages in a system folder, for all apps. To remove one, open System Settings, General, Language & Region, Translation Languages.",
+            note: languages.codes.isEmpty ? "Nothing yet" : "\(names) · \(Int64(languages.bytes).formatted(.byteCount(style: .file)))"
+        ) {
+            Button("Show in Finder", action: TranslationLanguages.show)
+            Button("System Settings…", action: TranslationLanguages.manage)
+        }
+        .task {
+            // A download may end at any moment, also one started elsewhere.
+            while !Task.isCancelled {
+                languages = await TranslationLanguages.find()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private var names: String { languages.codes.map { languageName($0) }.sorted().joined(separator: ", ") }
 }
 
 /// How much of what was said is kept. Whatever would delete something asks first.
