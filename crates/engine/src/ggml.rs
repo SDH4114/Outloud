@@ -1,0 +1,130 @@
+//! Models in ggml's formats, `.gguf` and whisper.cpp's `.bin`, on any system. A dozen kinds of them.
+
+use crate::{Cancel, DecodeOptions, Error, Heard, Piece, Result, language, phrases};
+use std::{ops::Range, path::Path};
+use talky_core::Segment;
+use transcribe_cpp as cpp;
+use transcribe_cpp::{Feature, TimestampKind};
+
+pub struct Ggml {
+    session: cpp::Session,
+    languages: Vec<String>,
+    is_whisper: bool,
+    takes_prompt: bool,
+    takes_vocabulary: bool,
+    finest: TimestampKind,
+}
+
+fn failed(error: cpp::Error) -> Error {
+    match error {
+        cpp::Error::Aborted { .. } => Error::Cancelled,
+        other => Error::Failed(other.to_string()),
+    }
+}
+
+impl Ggml {
+    pub fn load(file: &Path) -> Result<Self> {
+        cpp::disable_logging();
+        let model = cpp::Model::load(file).map_err(|e| Error::Failed(e.to_string()))?;
+        let known = model.capabilities().map_err(failed)?;
+        Ok(Self {
+            languages: known.languages,
+            is_whisper: model.arch().contains("whisper"),
+            takes_prompt: model.supports(Feature::InitialPrompt),
+            takes_vocabulary: model.supports(Feature::Vocabulary),
+            finest: known.max_timestamp_kind,
+            session: model.session().map_err(failed)?,
+        })
+    }
+
+    pub fn decode(&mut self, samples: &[f32], windows: &[Range<usize>], options: &DecodeOptions, cancel: &Cancel) -> Result<Heard> {
+        let mut heard = Heard::default();
+        for window in windows {
+            cancel.check()?;
+            let clip = &samples[window.clone()];
+            // Shorter than this there's nothing to hear, and some models refuse.
+            if clip.len() < 1_600 {
+                continue;
+            }
+            let (found, code) = self.read(clip, options)?;
+            let offset = window.start as f64 / 16_000.0;
+            heard.segments.extend(self.segments(found, offset, clip.len() as f64 / 16_000.0, options.timestamps));
+            if let Some(code) = code {
+                *heard.languages.entry(code).or_default() += window.len();
+            }
+        }
+        Ok(heard)
+    }
+
+    fn read(&mut self, clip: &[f32], options: &DecodeOptions) -> Result<(cpp::Transcript, Option<String>)> {
+        let allowed: Vec<&String> = options.languages.iter().filter(|l| self.languages.contains(l)).collect();
+        if let [only] = allowed[..] {
+            return Ok((self.run(clip, Some(only), options)?, Some(only.clone())));
+        }
+        let mut found = self.run(clip, None, options)?;
+        let mut code = found.language.clone().filter(|l| !l.is_empty());
+        if let Some(heard) = &code
+            && !allowed.is_empty()
+            && !allowed.contains(&heard)
+        {
+            // It heard a language nobody speaks here: the most confident reading in one of theirs, then.
+            let mut best = f32::NEG_INFINITY;
+            for language in allowed.iter().take(4) {
+                let reading = self.run(clip, Some(language), options)?;
+                let sure = confidence(&reading);
+                if sure > best {
+                    (best, found, code) = (sure, reading, Some(language.to_string()));
+                }
+            }
+        }
+        // Many models don't say what they heard.
+        let code = code.or_else(|| match &self.languages[..] {
+            [only] => Some(only.clone()),
+            _ => language::guess(&found.text, &options.languages).map(|(code, _)| code.to_string()),
+        });
+        Ok((found, code))
+    }
+
+    fn run(&mut self, clip: &[f32], language: Option<&str>, options: &DecodeOptions) -> Result<cpp::Transcript> {
+        let mut run = cpp::RunOptions { language: language.map(String::from), ..Default::default() };
+        run.timestamps = match (options.timestamps, self.finest) {
+            (false, _) => TimestampKind::None,
+            // Whisper's own phrases are good, and its words cost another pass.
+            (true, TimestampKind::Word | TimestampKind::Token) if !self.is_whisper => TimestampKind::Word,
+            (true, TimestampKind::None) => TimestampKind::None,
+            (true, _) => TimestampKind::Segment,
+        };
+        if !options.prompt.is_empty() {
+            if self.takes_prompt {
+                let hints = cpp::WhisperRunOptions { initial_prompt: Some(options.prompt.clone()), ..Default::default() };
+                run.family = Some(cpp::RunExtension::Whisper(hints));
+            } else if self.takes_vocabulary {
+                run.vocabulary = options.prompt.split([',', '.', '\n']).map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
+            }
+        }
+        self.session.run(clip, &run).map_err(failed)
+    }
+
+    fn segments(&self, found: cpp::Transcript, offset: f64, length: f64, splits: bool) -> Vec<Segment> {
+        let seconds = |ms: i64| (ms as f64 / 1000.0).clamp(0.0, length);
+        if splits && !self.is_whisper && !found.words.is_empty() {
+            let pieces = found.words.iter().map(|w| Piece {
+                text: format!(" {}", w.text.trim()),
+                start: seconds(w.t0_ms),
+                end: seconds(w.t1_ms),
+            });
+            return phrases(pieces, offset, true);
+        }
+        if splits && found.segments.iter().any(|s| s.t1_ms > 0) {
+            let rows = found.segments.iter().filter(|s| !s.text.trim().is_empty());
+            return rows.map(|s| Segment::new(offset + seconds(s.t0_ms), offset + seconds(s.t1_ms), s.text.trim())).collect();
+        }
+        let text = found.text.trim();
+        if text.is_empty() { vec![] } else { vec![Segment::new(offset, offset + length, text)] }
+    }
+}
+
+fn confidence(found: &cpp::Transcript) -> f32 {
+    let sure: Vec<f32> = found.tokens.iter().map(|t| t.p).filter(|p| p.is_finite() && *p > 0.0).map(f32::ln).collect();
+    if sure.is_empty() { f32::MIN } else { sure.iter().sum::<f32>() / sure.len() as f32 }
+}

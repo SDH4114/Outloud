@@ -1,0 +1,496 @@
+//! Finds, downloads and deletes models, in the cache that Hugging Face tools share.
+//!
+//! A model goes by its id: `owner/repository` for an MLX model, `owner/repository/file.gguf` for a ggml one, of which
+//! a repository usually has several, or the path of the user's own file or folder.
+
+use crate::{Cancel, Error, Result};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use transcribe_cpp as cpp;
+
+/// A speech model on offer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpeechModel {
+    pub id: String,
+    pub name: String,
+    pub detail: String,
+    pub megabytes: u64,
+    /// Share of words written wrong, in percent, over the languages measured that it knows (docs/benchmarks.md).
+    /// `None` when never measured.
+    pub errors: Option<f64>,
+    /// Seconds of speech written per second on an M3 Pro; zero when never measured.
+    pub speed: f64,
+}
+
+impl SpeechModel {
+    pub fn is_own_file(&self) -> bool {
+        Path::new(&self.id).is_absolute()
+    }
+    pub fn is_ggml(&self) -> bool {
+        is_ggml(&self.id)
+    }
+    /// Only Whisper can be told what to expect: the user's words and their languages.
+    pub fn takes_hints(&self) -> bool {
+        let name = self.name.to_lowercase();
+        ["whisper", "turbo", "ggml-"].iter().any(|w| name.contains(w)) || self.id.to_lowercase().contains("whisper")
+    }
+}
+
+/// How a model on disk is stored.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Format {
+    /// A `.gguf` or `.bin` file.
+    Ggml(PathBuf),
+    /// A folder with `config.json` and `.safetensors`.
+    Mlx,
+}
+
+fn is_ggml(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.ends_with(".gguf") || name.ends_with(".bin")
+}
+
+pub fn name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+pub fn format(path: &Path) -> Result<Format> {
+    if path.is_file() {
+        return if is_ggml(&name(path)) { Ok(Format::Ggml(path.to_path_buf())) } else { Err(Error::UnsupportedModel(name(path))) };
+    }
+    let config = fs::read(path.join("config.json")).map_err(|_| Error::ModelIncomplete(name(path)))?;
+    if !is_mlx_speech(&config) {
+        return Err(Error::UnsupportedModel(name(path)));
+    }
+    if is_complete(path) { Ok(Format::Mlx) } else { Err(Error::ModelIncomplete(name(path))) }
+}
+
+/// Whether `config.json` is that of a multilingual Whisper or a Parakeet TDT, which the MLX side can run.
+fn is_mlx_speech(config: &[u8]) -> bool {
+    let Ok(config) = serde_json::from_slice::<Value>(config) else { return false };
+    let vocabulary = config.get("n_vocab").or(config.get("vocab_size")).and_then(Value::as_u64);
+    let is_whisper = config.get("n_audio_state").is_some() || config.get("encoder_attention_heads").is_some();
+    is_whisper && matches!(vocabulary, Some(51_865 | 51_866)) || is_parakeet(&config)
+}
+
+/// The family has other members: streaming ones, and ones that don't say how long a token lasts.
+pub(crate) fn is_parakeet(config: &Value) -> bool {
+    let encoder = &config["encoder"];
+    config["model_defaults"]["tdt_durations"].as_array().is_some_and(|d| !d.is_empty())
+        && config["joint"]["vocabulary"].as_array().is_some_and(|v| !v.is_empty())
+        && encoder["subsampling"] == "dw_striding"
+        && encoder["causal_downsampling"] != true
+        && encoder["self_attention_model"] == "rel_pos"
+        && encoder["conv_norm_type"] == "batch_norm"
+}
+
+pub fn folder() -> PathBuf {
+    let from = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    from("HF_HUB_CACHE").or_else(|| from("HF_HOME").map(|h| h.join("hub"))).unwrap_or_else(|| {
+        let home = from(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+        home.join(".cache").join("huggingface").join("hub")
+    })
+}
+
+/// `owner/repository` and, for a ggml model, the file in it.
+fn split(id: &str) -> Option<(String, Option<&str>)> {
+    let mut parts = id.splitn(3, '/');
+    let (owner, repository, file) = (parts.next()?, parts.next()?, parts.next());
+    let is_plain = |s: &str| !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    let is_safe = file.is_none_or(|f| f.split('/').all(is_plain));
+    (is_plain(owner) && is_plain(repository) && is_safe).then(|| (format!("{owner}/{repository}"), file))
+}
+
+fn repository_folder(repository: &str) -> PathBuf {
+    folder().join(format!("models--{}", repository.replace('/', "--")))
+}
+
+fn snapshot(repository: &str) -> Option<PathBuf> {
+    let folder = repository_folder(repository);
+    let commit = fs::read_to_string(folder.join("refs").join("main")).ok()?;
+    let snapshot = folder.join("snapshots").join(commit.trim());
+    snapshot.is_dir().then_some(snapshot)
+}
+
+/// Where the model is on disk; `None` if it isn't, or only partly.
+pub fn local(id: &str) -> Option<PathBuf> {
+    if Path::new(id).is_absolute() {
+        let path = PathBuf::from(id);
+        return format(&path).is_ok().then_some(path);
+    }
+    let (repository, file) = split(id)?;
+    let snapshot = snapshot(&repository)?;
+    match file {
+        Some(file) => Some(snapshot.join(file)).filter(|f| f.is_file()),
+        None => is_complete(&snapshot).then_some(snapshot),
+    }
+}
+
+fn is_complete(folder: &Path) -> bool {
+    let names = contents(folder);
+    let weights: Vec<_> = names.iter().filter(|n| n.ends_with(".safetensors")).collect();
+    // A model in parts says in their names how many there are.
+    let parts = weights.iter().find_map(|n| n.strip_suffix(".safetensors")?.rsplit_once("-of-")?.1.parse::<usize>().ok());
+    names.iter().any(|n| n == "config.json") && weights.len() >= parts.unwrap_or(1) && weights.iter().all(|n| folder.join(n).is_file())
+}
+
+fn contents(folder: &Path) -> Vec<String> {
+    fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect()
+}
+
+/// Checks that `path` holds a model that runs here, and returns its size in megabytes.
+pub fn inspect(path: &Path) -> Result<u64> {
+    let size = |file: &Path| fs::metadata(file).map_or(0, |m| m.len());
+    match format(path)? {
+        Format::Ggml(file) => {
+            check_ggml(&file)?;
+            Ok(size(&file) / 1_000_000)
+        }
+        Format::Mlx if cfg!(target_os = "macos") => Ok(contents(path).iter().map(|n| size(&path.join(n))).sum::<u64>() / 1_000_000),
+        Format::Mlx => Err(Error::MlxElsewhere(name(path))),
+    }
+}
+
+/// Reads only the beginning of the file: enough to know that it isn't, say, a language model.
+fn check_ggml(file: &Path) -> Result<()> {
+    let unsupported = || Error::UnsupportedModel(name(file));
+    let mut magic = [0; 4];
+    File::open(file).and_then(|mut f| f.read_exact(&mut magic)).map_err(|_| unsupported())?;
+    match &magic {
+        // whisper.cpp's own format holds nothing but Whisper.
+        b"lmgg" => Ok(()),
+        b"GGUF" => {
+            cpp::disable_logging();
+            let options = cpp::ModelOptions { metadata_only: true, ..Default::default() };
+            let model = cpp::Model::load_with(file, &options).map_err(|_| unsupported())?;
+            if model.roles().contains(cpp::Role::Asr) { Ok(()) } else { Err(unsupported()) }
+        }
+        _ => Err(unsupported()),
+    }
+}
+
+/// Speech models that other tools left in the shared cache.
+pub fn others(known: &HashSet<String>) -> Vec<(String, u64)> {
+    let mut found = vec![];
+    for name in contents(&folder()) {
+        let Some(repository) = name.strip_prefix("models--").map(|n| n.replacen("--", "/", 1)) else { continue };
+        let Some(snapshot) = snapshot(&repository) else { continue };
+        if cfg!(target_os = "macos")
+            && !known.contains(&repository)
+            && let Ok(megabytes) = inspect(&snapshot)
+        {
+            found.push((repository.clone(), megabytes));
+        }
+        for file in contents(&snapshot).into_iter().filter(|f| is_ggml(f)) {
+            let id = format!("{repository}/{file}");
+            if !known.contains(&id)
+                && let Ok(megabytes) = inspect(&snapshot.join(&file))
+            {
+                found.push((id, megabytes));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Deletes a downloaded model from the shared cache. A file or folder the user brought along is theirs to delete.
+pub fn delete(id: &str) -> std::io::Result<()> {
+    if Path::new(id).is_absolute() {
+        return Ok(());
+    }
+    let Some((repository, file)) = split(id) else { return Ok(()) };
+    let whole = repository_folder(&repository);
+    if let (Some(file), Some(snapshot)) = (file, snapshot(&repository)) {
+        let link = snapshot.join(file);
+        // The cache holds links to the real files.
+        let real = fs::canonicalize(&link).ok().filter(|r| fs::canonicalize(&whole).is_ok_and(|w| r.starts_with(w)));
+        if link.exists() {
+            fs::remove_file(&link)?;
+        }
+        if let Some(real) = real.filter(|r| r.exists()) {
+            fs::remove_file(real)?;
+        }
+        if contents(&snapshot).iter().any(|f| is_ggml(f) || f.ends_with(".safetensors")) {
+            return Ok(());
+        }
+    }
+    if whole.exists() { fs::remove_dir_all(whole) } else { Ok(()) }
+}
+
+// Downloading
+
+const HUB: &str = "https://huggingface.co";
+
+#[derive(Deserialize)]
+struct Listing {
+    sha: String,
+    siblings: Vec<Remote>,
+}
+
+#[derive(Deserialize)]
+struct Remote {
+    rfilename: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(rename = "blobId")]
+    blob: Option<String>,
+    lfs: Option<Lfs>,
+}
+
+#[derive(Deserialize)]
+struct Lfs {
+    sha256: String,
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .build()
+        .into()
+}
+
+fn on_hub(id: &str) -> impl Fn(ureq::Error) -> Error {
+    let id = id.to_string();
+    move |error| match error {
+        ureq::Error::StatusCode(400..=499) => Error::NotOnHub(id.clone()),
+        _ => Error::Offline,
+    }
+}
+
+fn list(repository: &str) -> Result<Listing> {
+    let url = format!("{HUB}/api/models/{repository}/revision/main?blobs=true");
+    let mut response = agent().get(&url).call().map_err(on_hub(repository))?;
+    response.body_mut().read_json().map_err(on_hub(repository))
+}
+
+/// What the user typed: an id, or the address of a page.
+pub fn clean_id(text: &str) -> String {
+    let text = text.trim().trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("huggingface.co/");
+    let text = text.split(['?', '#']).next().unwrap_or_default().trim_matches('/');
+    text.replacen("/blob/main", "", 1).replacen("/resolve/main", "", 1).replacen("/tree/main", "", 1)
+}
+
+/// The models in a repository that run here, with their sizes in megabytes, before downloading gigabytes.
+pub fn offers(text: &str) -> Result<Vec<(String, u64)>> {
+    let id = clean_id(text);
+    let (repository, file) = split(&id).ok_or_else(|| Error::NotOnHub(id.clone()))?;
+    let listing = list(&repository)?;
+    let mut found: Vec<_> = listing
+        .siblings
+        .iter()
+        .filter(|f| is_ggml(&f.rfilename) && file.is_none_or(|wanted| wanted == f.rfilename))
+        // PyTorch's weights are .bin files too.
+        .filter(|f| !f.rfilename.contains("pytorch_model") && !f.rfilename.contains("training_args"))
+        .map(|f| (format!("{repository}/{}", f.rfilename), f.size / 1_000_000))
+        .collect();
+    found.sort_by_key(|(_, size)| *size);
+    if file.is_some() || !found.is_empty() {
+        return if found.is_empty() { Err(Error::NotOnHub(id)) } else { Ok(found) };
+    }
+    let weights: u64 = listing.siblings.iter().filter(|f| f.rfilename.ends_with(".safetensors")).map(|f| f.size).sum();
+    let url = format!("{HUB}/{repository}/resolve/{}/config.json", listing.sha);
+    let config = agent().get(&url).call().and_then(|mut r| r.body_mut().read_to_vec()).map_err(|_| Error::UnsupportedModel(id.clone()))?;
+    if weights == 0 || !is_mlx_speech(&config) {
+        return Err(Error::UnsupportedModel(id));
+    }
+    if cfg!(target_os = "macos") { Ok(vec![(repository, weights / 1_000_000)]) } else { Err(Error::MlxElsewhere(id)) }
+}
+
+fn is_wanted(name: &str) -> bool {
+    ["generation_config.json", "tokenizer.json", "tokenizer_config.json", "config.json"].contains(&name)
+        || name.ends_with(".safetensors") && !name.contains('/')
+}
+
+/// Downloads a model; stopped or cut off, the next try goes on where it was.
+pub fn download(id: &str, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Result<PathBuf> {
+    let (repository, file) = split(id).ok_or_else(|| Error::NotOnHub(id.into()))?;
+    let listing = list(&repository)?;
+    let wanted: Vec<_> = listing.siblings.iter().filter(|f| file.map_or_else(|| is_wanted(&f.rfilename), |w| w == f.rfilename)).collect();
+    if wanted.is_empty() {
+        return Err(Error::NotOnHub(id.into()));
+    }
+    let total = wanted.iter().map(|f| f.size).sum::<u64>().max(1) as f64;
+    let folder = repository_folder(&repository);
+    let snapshot = folder.join("snapshots").join(&listing.sha);
+    let mut done = 0;
+    for file in &wanted {
+        let blob = file.lfs.as_ref().map(|l| &l.sha256).or(file.blob.as_ref()).ok_or_else(|| Error::NotOnHub(id.into()))?;
+        if !blob.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::NotOnHub(id.into()));
+        }
+        let blob = folder.join("blobs").join(blob);
+        let target = snapshot.join(&file.rfilename);
+        if !target.exists() {
+            let url = format!("{HUB}/{repository}/resolve/{}/{}", listing.sha, file.rfilename);
+            if !blob.exists() {
+                fetch(&url, &blob, file.size, id, cancel, &mut |bytes| progress((done + bytes) as f64 / total))?;
+            }
+            place(&blob, &target).map_err(|_| Error::NotSaved(name(&target)))?;
+        }
+        done += file.size;
+        progress(done as f64 / total);
+    }
+    let refs = folder.join("refs");
+    fs::create_dir_all(&refs).and_then(|()| fs::write(refs.join("main"), &listing.sha)).map_err(|_| Error::NotSaved(id.into()))?;
+    local(id).ok_or_else(|| Error::ModelIncomplete(id.into()))
+}
+
+fn fetch(url: &str, blob: &Path, size: u64, id: &str, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<()> {
+    let unsaved = |_| Error::NotSaved(id.into());
+    let part = blob.with_extension("talky-incomplete");
+    fs::create_dir_all(blob.parent().unwrap_or(Path::new("."))).map_err(unsaved)?;
+    let mut tries = 0;
+    loop {
+        cancel.check()?;
+        let mut have = fs::metadata(&part).map_or(0, |m| m.len());
+        if have > size {
+            File::create(&part).map_err(unsaved)?;
+            have = 0;
+        }
+        if have == size && part.exists() {
+            break;
+        }
+        let mut request = agent().get(url);
+        if have > 0 {
+            request = request.header("Range", format!("bytes={have}-"));
+        }
+        let result = request.call().map_err(on_hub(id)).and_then(|response| {
+            let resumes = response.status().as_u16() == 206;
+            let mut file = OpenOptions::new().create(true).write(true).append(resumes).truncate(!resumes).open(&part).map_err(unsaved)?;
+            let mut have = if resumes { have } else { 0 };
+            let mut body = response.into_body().into_with_config().limit(u64::MAX).reader();
+            let mut buffer = vec![0; 1 << 18];
+            loop {
+                cancel.check()?;
+                let count = body.read(&mut buffer).map_err(|_| Error::Offline)?;
+                if count == 0 {
+                    return Ok(());
+                }
+                file.write_all(&buffer[..count]).map_err(unsaved)?;
+                have += count as u64;
+                progress(have.min(size));
+            }
+        });
+        match result {
+            Ok(()) if size == 0 => break,
+            // Cut off, perhaps without an error: go on from there, but not for ever.
+            Ok(()) | Err(Error::Offline) if tries < 5 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(300 * tries));
+            }
+            Ok(()) => return Err(Error::Offline),
+            Err(error) => return Err(error),
+        }
+    }
+    fs::rename(&part, blob).map_err(unsaved)
+}
+
+/// Puts the file where tools look for it: a link, or the file itself where links need special rights.
+fn place(blob: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target.parent().unwrap_or(Path::new(".")))?;
+    #[cfg(unix)]
+    {
+        let depth = target.strip_prefix(blob.parent().and_then(Path::parent).unwrap_or(blob)).map_or(3, |t| t.components().count());
+        let up: PathBuf = std::iter::repeat_n("..", depth - 1).collect();
+        std::os::unix::fs::symlink(up.join("blobs").join(blob.file_name().unwrap_or_default()), target)
+    }
+    #[cfg(not(unix))]
+    fs::rename(blob, target)
+}
+
+// On offer
+
+/// The models on offer here. The figures come from docs/benchmarks.md.
+pub fn all() -> Vec<SpeechModel> {
+    let model = |id: &str, name: &str, detail: &str, megabytes, errors, speed| SpeechModel {
+        id: id.into(),
+        name: name.into(),
+        detail: detail.into(),
+        megabytes,
+        errors,
+        speed,
+    };
+    let mut models = vec![];
+    if cfg!(target_os = "macos") {
+        models.extend([
+            model("mlx-community/whisper-large-v3-turbo-asr-4bit", "Whisper Turbo",
+                "Accurate and fast: the best choice for most", 466, Some(13.4), 11.9),
+            model("transcriber-app/parakeet-tdt-0.6b-v3-mlx-4bit", "Parakeet v3",
+                "By NVIDIA. Several times faster than Whisper, for 25 European languages only", 472, Some(6.5), 105.4),
+            model("selcukkubur/parakeet-ultra-mlx", "Parakeet Ultra",
+                "v3 trained further by Moondream. Better at mixed languages, just as fast", 1254, Some(5.8), 80.8),
+            model("transcriber-app/parakeet-tdt-0.6b-v2-mlx-4bit", "Parakeet v2",
+                "By NVIDIA. English only, as fast as v3", 466, Some(5.1), 105.4),
+            model("mlx-community/parakeet-tdt_ctc-110m", "Parakeet 110M",
+                "By NVIDIA. English only, the fastest of all", 459, Some(6.5), 133.7),
+            model("mlx-community/whisper-large-v3-turbo-asr-8bit", "Whisper Turbo, precise",
+                "Slightly slower, better with less common languages", 867, Some(11.8), 11.3),
+            model("mlx-community/whisper-large-v3-asr-8bit", "Whisper Large v3",
+                "The biggest. About as accurate as Turbo, and much slower", 1264, Some(11.6), 6.6),
+            model("mlx-community/whisper-medium-asr-4bit", "Whisper Medium",
+                "An older model. Turbo is more accurate at about the same speed", 438, Some(19.6), 10.4),
+            model("mlx-community/whisper-small-asr-8bit", "Whisper Small",
+                "Quick and decent in common languages", 261, Some(29.5), 22.0),
+            model("mlx-community/whisper-base-asr-8bit", "Whisper Base",
+                "Text at once, for simple phrases in common languages", 80, Some(41.3), 50.3),
+            model("mlx-community/whisper-tiny-asr-8bit", "Whisper Tiny",
+                "The fastest and smallest, for rough notes", 43, Some(50.1), 65.9),
+        ]);
+    }
+    models
+}
+
+pub fn standard() -> SpeechModel {
+    all().into_iter().next().expect("there is always a model on offer")
+}
+
+pub fn named(id: &str) -> Option<SpeechModel> {
+    all().into_iter().find(|m| m.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_taken_apart() {
+        assert_eq!(split("a/b"), Some(("a/b".into(), None)));
+        assert_eq!(split("a/b/c-Q4.gguf"), Some(("a/b".into(), Some("c-Q4.gguf"))));
+        for bad in ["", "a", "a/", "../b", "a/b/../../c.gguf", "a b/c"] {
+            assert_eq!(split(bad), None, "{bad}");
+        }
+        assert_eq!(clean_id(" https://huggingface.co/a/b/blob/main/c.gguf?x=1 "), "a/b/c.gguf");
+        assert_eq!(clean_id("a/b"), "a/b");
+    }
+
+    #[test]
+    fn other_files_are_no_models() {
+        let folder = tempfile::tempdir().unwrap();
+        let bad = folder.path().join("language.gguf");
+        fs::write(&bad, b"GGUF nothing of use").unwrap();
+        assert_eq!(inspect(&bad), Err(Error::UnsupportedModel("language.gguf".into())));
+        assert!(matches!(inspect(folder.path()), Err(Error::ModelIncomplete(_))));
+        fs::write(folder.path().join("config.json"), r#"{"model_type":"llama","vocab_size":32000}"#).unwrap();
+        assert!(matches!(inspect(folder.path()), Err(Error::UnsupportedModel(_))));
+    }
+
+    #[test]
+    fn links_lead_to_the_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let blob = folder.path().join("blobs").join("abc");
+        fs::create_dir_all(blob.parent().unwrap()).unwrap();
+        fs::write(&blob, "x").unwrap();
+        let target = folder.path().join("snapshots").join("1").join("deep").join("model.gguf");
+        place(&blob, &target).unwrap();
+        assert_eq!(fs::read_to_string(target).unwrap(), "x");
+    }
+}
