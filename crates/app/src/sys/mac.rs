@@ -164,6 +164,15 @@ fn attribute(element: &Owned, name: &str) -> Option<Owned> {
     if status == 0 { Owned::new(value) } else { None }
 }
 
+/// The identifier of the app in front: quick, unlike asking that app about its window.
+pub fn front_id() -> Option<String> {
+    autoreleasepool(|_| {
+        let app: Option<Retained<AnyObject>> = unsafe { msg_send![&*workspace(), frontmostApplication] };
+        let id: Option<Retained<NSString>> = unsafe { msg_send![&*app?, bundleIdentifier] };
+        id.map(|id| id.to_string())
+    })
+}
+
 pub fn front_app(wants_selection: bool) -> FrontApp {
     autoreleasepool(|_| {
         let app: Option<Retained<AnyObject>> = unsafe { msg_send![&*workspace(), frontmostApplication] };
@@ -336,19 +345,21 @@ pub fn clipboard_text() -> Option<String> {
     text.map(|t| t.to_string())
 }
 
-/// `is_passing` asks clipboard managers not to remember it.
-pub fn copy(text: &str, is_passing: bool) {
+/// `is_passing` asks clipboard managers not to remember it. Returns whether the text is there now.
+pub fn copy(text: &str, is_passing: bool) -> bool {
     let board = pasteboard();
     unsafe {
         let _: isize = msg_send![&*board, clearContents];
-        let _: bool = msg_send![&*board, setString: &*constant(text), forType: &*constant("public.utf8-plain-text")];
+        let is_done: bool = msg_send![&*board, setString: &*constant(text), forType: &*constant("public.utf8-plain-text")];
         if is_passing {
             let _: bool = msg_send![&*board, setData: &*NSData::new(), forType: &*constant("org.nspasteboard.TransientType")];
         }
+        is_done
     }
 }
 
-pub fn clipboard() -> Clipboard {
+/// `None` when it can't be read, which never happens on a Mac.
+pub fn clipboard() -> Option<Clipboard> {
     let items: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*pasteboard(), pasteboardItems] };
     let read = |item: Retained<AnyObject>| {
         let kinds: Retained<NSArray<NSString>> = unsafe { msg_send![&*item, types] };
@@ -357,7 +368,7 @@ pub fn clipboard() -> Clipboard {
             Some((kind, data?))
         }).collect()
     };
-    Clipboard(items.map(|all| all.iter().map(read).collect()).unwrap_or_default())
+    Some(Clipboard(items.map(|all| all.iter().map(read).collect()).unwrap_or_default()))
 }
 
 pub fn restore(clipboard: Clipboard) {
@@ -520,12 +531,15 @@ fn number(object: u32, address: &Address) -> Option<u32> {
     (status == 0).then_some(value)
 }
 
+/// The device that was silenced.
+pub type Silenced = u32;
+
 /// Silences the computer. Returns what to give `unmute`, or `None` if it was silent already or can't be silenced.
-pub fn mute() -> Option<u32> {
+pub fn mute() -> Option<Silenced> {
     let device = number(1, &Address { selector: four(b"dOut"), scope: four(b"glob"), element: 0 }).filter(|d| *d != 0)?;
     (number(device, &MUTE)? == 0 && set_mute(device, 1)).then_some(device)
 }
-pub fn unmute(device: u32) {
+pub fn unmute(device: Silenced) {
     set_mute(device, 0);
 }
 fn set_mute(device: u32, value: u32) -> bool {

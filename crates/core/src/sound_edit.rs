@@ -285,18 +285,25 @@ impl SoundEdit {
         from..to
     }
 
-    /// How much to amplify `range` for its speech to be as loud as podcasts usually are, without distortion.
-    pub fn gain_to_normalise(&self, range: Range<usize>) -> f32 {
-        let peak = self.loudness(range.clone()).peak;
-        if peak <= 0.0001 {
-            return 1.0;
-        }
-        let levels = self.levels(range);
-        let threshold = threshold(&levels);
-        let loud: Vec<_> = levels.iter().filter(|l| **l > threshold).collect();
-        let power = loud.iter().map(|l| **l * **l).sum::<f32>() / loud.len().max(1) as f32;
-        (gain(-18.0) / power.sqrt().max(1e-5)).min(gain(-1.0) / peak)
+}
+
+/// How much to amplify `count` frames of sound for its speech to be as loud as podcasts usually are, without distortion.
+/// It's listened to from beginning to end: a peak that was only guessed at would distort.
+pub fn gain_to_normalise(count: usize, render: impl Fn(usize, &mut [f32])) -> f32 {
+    let (mut peak, mut levels, mut sound) = (0f32, vec![], vec![]);
+    for at in (0..count).step_by(WINDOW) {
+        sound.resize((count - at).min(WINDOW) * 2, 0.0);
+        render(at, &mut sound);
+        peak = sound.iter().fold(peak, |peak, s| peak.max(s.abs()));
+        levels.push((sound.iter().map(|s| s * s).sum::<f32>() / sound.len() as f32).sqrt());
     }
+    if peak <= 0.0001 {
+        return 1.0;
+    }
+    let threshold = threshold(&levels);
+    let loud: Vec<_> = levels.iter().filter(|l| **l > threshold).collect();
+    let power = loud.iter().map(|l| **l * **l).sum::<f32>() / loud.len().max(1) as f32;
+    (gain(-18.0) / power.sqrt().max(1e-5)).min(gain(-1.0) / peak)
 }
 
 /// Silence made by editing says nothing about how quiet the room was.
@@ -450,10 +457,13 @@ mod tests {
     #[test]
     fn normalising_raises_quiet_speech_without_distortion() {
         let edit = speech(4, |t| t > 1.0 && t < 3.0);
-        let louder = edit.amplifying(0..edit.count, edit.gain_to_normalise(0..edit.count));
+        let louder = edit.amplifying(0..edit.count, gain_to_normalise(edit.count, |at, out| edit.render(at, out)));
         assert!((louder.loudness(2 * SECOND..5 * SECOND / 2).level() - 0.126).abs() < 0.01);
         assert!(louder.loudness(0..edit.count).peak <= 0.9);
-        assert_eq!(SoundEdit::default().gain_to_normalise(0..0), 1.0);
+        assert_eq!(gain_to_normalise(0, |_, _| ()), 1.0);
+        // A peak in the very last frames counts too.
+        let edit = sound(100_100, |i| if i > 100_090 { 0.9 } else if i % 2 == 0 { 0.01 } else { -0.01 });
+        assert!(gain_to_normalise(edit.count, |at, out| edit.render(at, out)) < 1.0);
     }
 
     #[test]

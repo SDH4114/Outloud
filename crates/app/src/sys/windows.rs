@@ -4,7 +4,6 @@ use super::{FrontApp, LoneEvent, Pair, Press, tell_lone};
 use crate::{app::app, shell, shortcut::Lone, words::t};
 use dioxus::desktop::tao::{platform::windows::WindowExtWindows, window::Window};
 use std::{
-    cell::RefCell,
     collections::BTreeMap,
     ffi::{OsStr, OsString, c_void},
     os::windows::{
@@ -27,7 +26,7 @@ use windows::{
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
         Media::Audio::{Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender},
         System::{
-            Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+            Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree},
             DataExchange::{
                 COPYDATASTRUCT, CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardSequenceNumber,
                 IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -233,6 +232,10 @@ fn named(program: &Path) -> (String, String) {
     (id, name)
 }
 
+pub fn front_id() -> Option<String> {
+    program_of(unsafe { GetForegroundWindow() }).map(|program| named(&program).0)
+}
+
 pub fn front_app(wants_selection: bool) -> FrontApp {
     let window = unsafe { GetForegroundWindow() };
     let Some((id, name)) = program_of(window).map(|p| named(&p)) else { return FrontApp::default() };
@@ -411,16 +414,17 @@ impl Open {
             Some(data)
         }
     }
-    fn write(&self, kind: u32, data: &[u8]) {
+    fn write(&self, kind: u32, data: &[u8]) -> bool {
         unsafe {
-            let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1)) else { return };
+            let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1)) else { return false };
             let start = GlobalLock(memory).cast::<u8>();
-            if !start.is_null() {
-                start.copy_from_nonoverlapping(data.as_ptr(), data.len());
-                let _ = GlobalUnlock(memory);
-                // From here on it belongs to the system.
-                let _ = SetClipboardData(kind, Some(HANDLE(memory.0)));
+            if start.is_null() {
+                return false;
             }
+            start.copy_from_nonoverlapping(data.as_ptr(), data.len());
+            let _ = GlobalUnlock(memory);
+            // From here on it belongs to the system.
+            SetClipboardData(kind, Some(HANDLE(memory.0))).is_ok()
         }
     }
 }
@@ -441,22 +445,24 @@ pub fn clipboard_text() -> Option<String> {
     Some(narrow(&text).to_string_lossy().replace("\r\n", "\n"))
 }
 
-/// `is_passing` asks the clipboard history not to remember it.
-pub fn copy(text: &str, is_passing: bool) {
-    let Some(open) = Open::new() else { return };
+/// `is_passing` asks the clipboard history not to remember it. Returns whether the text is there now.
+pub fn copy(text: &str, is_passing: bool) -> bool {
+    let Some(open) = Open::new() else { return false };
     if unsafe { EmptyClipboard() }.is_err() {
-        return;
+        return false;
     }
     let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     let data: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-    open.write(TEXT, &data);
+    let is_done = open.write(TEXT, &data);
     if is_passing {
         open.write(unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) }, &[0; 4]);
     }
+    is_done
 }
 
-pub fn clipboard() -> Clipboard {
-    let Some(open) = Open::new() else { return Clipboard(vec![]) };
+/// `None` when another program doesn't let go of it: then it mustn't be taken for empty.
+pub fn clipboard() -> Option<Clipboard> {
+    let open = Open::new()?;
     let mut kinds = vec![];
     let mut kind = 0;
     loop {
@@ -470,13 +476,15 @@ pub fn clipboard() -> Clipboard {
             kinds.push(kind);
         }
     }
-    Clipboard(kinds.into_iter().filter_map(|kind| Some((kind, open.read(kind)?))).collect())
+    Some(Clipboard(kinds.into_iter().filter_map(|kind| Some((kind, open.read(kind)?))).collect()))
 }
 
 pub fn restore(clipboard: Clipboard) {
     let Some(open) = Open::new() else { return };
     if unsafe { EmptyClipboard() }.is_ok() {
-        clipboard.0.iter().for_each(|(kind, data)| open.write(*kind, data));
+        for (kind, data) in &clipboard.0 {
+            open.write(*kind, data);
+        }
     }
 }
 
@@ -560,34 +568,34 @@ pub fn watch_keys(_: &Window, _: impl Fn(&str, u8, bool) -> bool + 'static) {}
 
 // Sound
 
-fn volume() -> Option<IAudioEndpointVolume> {
+fn devices() -> Option<IMMDeviceEnumerator> {
     start_com();
-    unsafe {
-        let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        all.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None).ok()
-    }
+    unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() }
 }
 
-thread_local! {
-    /// The device that was silenced: another may be the default by the time it gets its sound back.
-    static SILENCED: RefCell<Option<IAudioEndpointVolume>> = const { RefCell::new(None) };
-}
+/// The system's name for the device that was silenced: another may be the default by the time it gets its sound back,
+/// and another thread the one that gives it back.
+pub type Silenced = HSTRING;
 
 /// Silences the computer. Returns what to give `unmute`, or `None` if it was silent already or can't be silenced.
-pub fn mute() -> Option<u32> {
-    let volume = volume()?;
+pub fn mute() -> Option<Silenced> {
     unsafe {
+        let device = devices()?.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let name = device.GetId().ok()?;
+        let id = name.to_hstring();
+        CoTaskMemFree(Some(name.0.cast_const().cast()));
+        let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
         if volume.GetMute().ok()?.as_bool() {
             return None;
         }
         volume.SetMute(true, std::ptr::null()).ok()?;
+        Some(id)
     }
-    SILENCED.set(Some(volume));
-    Some(0)
 }
-pub fn unmute(_: u32) {
-    // Called from another thread than `mute` was, the device in use now is as good a guess as any.
-    if let Some(volume) = SILENCED.take().or_else(volume) {
+pub fn unmute(device: Silenced) {
+    // Gone if it was unplugged since.
+    let volume = devices().and_then(|all| unsafe { all.GetDevice(&device).ok()?.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok() });
+    if let Some(volume) = volume {
         let _ = unsafe { volume.SetMute(false, std::ptr::null()) };
     }
 }
@@ -828,7 +836,7 @@ mod tests {
         copy("passing", true);
         assert_ne!(clipboard_count(), count);
         assert_eq!(clipboard_text().as_deref(), Some("passing"));
-        restore(kept);
+        restore(kept.unwrap());
         assert_eq!(clipboard_text().as_deref(), Some("before\nПривет, dünya 😀"));
 
         // Typing into a field, in any alphabet; a line break doesn't send.

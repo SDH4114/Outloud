@@ -7,7 +7,7 @@ On-device dictation and transcription for the Mac and Windows, for anyone in any
 Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with a multitrack editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history, updates from GitHub. The interface speaks ten languages.
 
 ## Status
-Version 0.8.0 on the branch `rust`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. The repository is `SDH4114/Outloud` on GitHub, private since 2026-12-28, with `rust` as its main page. The app's own updates need it public and with a release, and there is none yet, so they have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
+Version 1.0.0 on the branch `rust`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. The repository is `SDH4114/Outloud` on GitHub, private since 2026-12-28, with `rust` as its main page. The release v1.0.0 has the builds for both systems. The app's own updates and the download links need the repository public; until then updates have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
 Mac: checked by driving the app with recorded speech (`scripts/try.sh`). Windows: built on a Mac; recognition on the processor and the system layer's tests ran in CrossOver. **Never run on real Windows**: the window, the microphone, shortcuts and Vulkan are unchecked there.
 The agent can't check a real microphone, the global shortcut or typing into other apps on a Mac: they need permissions only the user can give.
 
@@ -73,6 +73,12 @@ Files wait between batches while someone dictates.
 - The words matter most: text goes to history before typing, and a failed style still types the plain text.
 - Text is typed as key events (`Keystroke`) and stays off the clipboard unless the user chooses pasting or copying. A line break is ⇧↩, since ↩ would send a chat message. By itself only voice editing uses ⌘C, for apps that don’t share their selection, and it restores the clipboard.
 
+- Text goes to the app that is in front when the recording ends, an answer to voice editing to the app where it began (`typist::is_still`). If another one comes to the front meanwhile, the text stays in History.
+- A model chosen during a dictation or a file takes effect after it: `load_engine` keeps to `files.model()` and `dictation.model()`, and `Speech::transcribe` to the model it began with.
+- The assistant's key is kept for each server's origin, so that changing the address never sends it elsewhere.
+- Cantonese is asked for as Chinese in Whisper models that don't have it.
+- A Whisper window with more text than fits (224 tokens with times) is split at a quiet moment and read again.
+- Normalising measures the rendered sound, several tracks as their sum; a single track without its fader.
 - Updates: `REPOSITORY` in `updates.rs`; “no release” (404) counts as up to date. A file is installed only with GitHub's SHA-256 and, on a Mac, a whole signature with our identifier. The app swaps itself by renaming, then restarts. In a trial `OUTLOUD_UPDATES` is the address to ask.
 - A new text needs a line in every file of `assets/strings/`, or a test fails.
 - “um” is only dropped in languages where it isn't a word (it is in German and Portuguese).
@@ -85,6 +91,9 @@ Files wait between batches while someone dictates.
 - Windows: `vulkan-1.dll` is loaded late, and `ggml::without_vulkan` turns Vulkan off where it's missing. C has its own copy of the environment there, which `std::env::set_var` doesn't reach.
 - Windows: `scripts/windows.sh` builds ggml by itself, as the crate leaves out the `lib` Rust looks for. After updating transcribe-cpp delete `target/windows/ggml/ready`. Homebrew's `cargo` has no Windows library; the script uses rustup's.
 - Vulkan in CrossOver goes through MoltenVK, where the models write nonsense: set `GGML_DISABLE_VULKAN=1` there.
+- In a trial, models still live in the real Hugging Face cache: `use` with one that isn't there downloads it. Set `HF_HUB_CACHE` to a folder of your own.
+- The Hugging Face cache is shared: revisions share blobs, so `store::delete_from` deletes only what no other link needs.
+- Shortcuts can't be registered anew during a dictation (`IS_LATE`), or its key would never be let go.
 - Ad hoc signing: `mac.sh` sets the requirement to the bundle identifier so that permissions should outlive a rebuild (not verified).
 - `ExtAudioFileDispose` may report success on a full disk, so an exported file is read back before it replaces the old one.
 - MLX compiles its shaders on first use, so the model is warmed at launch.

@@ -37,6 +37,8 @@ codesign --force --options runtime ${requirement[@]+"${requirement[@]}"} --entit
 codesign --verify --strict "$app"
 # What the app downloads to update itself, from the release on GitHub.
 zip="dist/Outloud-$version-mac.zip"
-rm -f "$zip"
-[[ "${1:-}" == trial ]] || ditto -c -k --keepParent "$app" "$zip"
+if [[ "${1:-}" != trial ]]; then
+    rm -f "$zip"
+    ditto -c -k --keepParent "$app" "$zip"
+fi
 echo "$app $version ($(du -sh "$app" | cut -f1 | tr -d ' '))"

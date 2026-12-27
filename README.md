@@ -33,7 +33,14 @@ Editing by voice, styles and some translations need a language model: Apple's on
 - **Windows**: 64-bit Windows 10 or 11 and a processor with AVX2 (2013 or later). Windows 10 may need [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/); Outloud says so if it does. A graphics card with Vulkan makes it faster. The Windows version hasn't been tried on a real Windows computer yet.
 - Optional: ffmpeg for MKV, WebM and other formats, and for exporting MP3; on Windows also for M4A and FLAC.
 
-## Build and install
+## Install
+
+Take the zip for your system from the [latest release](https://github.com/SDH4114/Outloud/releases/latest) and unpack it.
+
+- **Mac**: move `Outloud.app` to Applications. It isn't notarized by Apple, so macOS refuses it the first time: open System Settings › Privacy & Security and choose Open Anyway.
+- **Windows**: start `Outloud.exe` from any folder. It isn't signed, so Windows will warn about an unknown publisher.
+
+## Build
 
 You need [Rust](https://rustup.rs), CMake and, for the Mac app, Xcode 26 with the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
 
@@ -48,10 +55,10 @@ The Windows version is built on a Mac too:
 ```sh
 brew install mingw-w64 cmake shaderc vulkan-headers spirv-headers rustup
 rustup toolchain install stable && rustup target add x86_64-pc-windows-gnu
-scripts/windows.sh                  # builds dist/Outloud-0.8.0-windows.zip
+scripts/windows.sh                  # builds dist/Outloud-1.0.0-windows.zip
 ```
 
-Unpack the zip anywhere and start `Outloud.exe`. It isn't signed, so Windows will warn about an unknown publisher.
+## First launch
 
 If you used it under its earlier name, Talky, quit that first: Outloud copies its history, settings and recordings on the first launch and leaves the old ones alone. Delete Talky when you no longer need it.
 

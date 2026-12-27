@@ -3,7 +3,7 @@
 //! A clip shows part of a `SoundEdit` that stays whole behind it, so cutting a clip loses nothing. Clips on a track never
 //! overlap: what is put on top of another cuts it short.
 
-use crate::{Loudness, SoundEdit};
+use crate::{Loudness, SoundEdit, sound_edit::gain_to_normalise};
 use std::{
     collections::BTreeSet,
     ops::Range,
@@ -244,19 +244,6 @@ impl Track {
         for clip in clips {
             self.put(Clip { at: at + clip.at, id: fresh(), ..clip });
         }
-    }
-    /// As one sound, with silence where there is nothing.
-    fn flat(&self, range: Range<usize>) -> SoundEdit {
-        let mut parts = vec![];
-        let mut done = range.start;
-        for clip in self.clips.iter().filter(|c| c.at < range.end && c.end() > range.start) {
-            let (from, to) = (clip.at.max(range.start), clip.end().min(range.end));
-            parts.push(SoundEdit::silent(from - done));
-            parts.push(clip.sound(from - clip.at..to - clip.at));
-            done = to;
-        }
-        parts.push(SoundEdit::silent(range.end - done));
-        SoundEdit::joined(parts)
     }
 }
 
@@ -598,12 +585,24 @@ impl Mix {
 
     /// How much to amplify these tracks in `range` for their speech to have a good volume.
     pub fn gain_to_normalise(&self, tracks: &[u64], range: &Range<usize>) -> f32 {
-        let sound = SoundEdit::joined(self.tracks.iter().filter(|t| tracks.contains(&t.id)).map(|t| t.flat(range.clone())));
-        sound.gain_to_normalise(0..sound.count())
+        self.gain_together(range.clone(), |track, _| tracks.contains(&track.id))
     }
     pub fn gain_to_normalise_clips(&self, ids: &BTreeSet<u64>) -> f32 {
-        let sound = SoundEdit::joined(self.clips().filter(|c| ids.contains(&c.id)).map(|c| c.sound(0..c.len())));
-        sound.gain_to_normalise(0..sound.count())
+        self.gain_together(self.span(ids).unwrap_or_default(), |_, clip| ids.contains(&clip.id))
+    }
+    /// Sounds at the same time add up, so they are measured together.
+    fn gain_together(&self, range: Range<usize>, is_meant: impl Fn(&Track, &Clip) -> bool) -> f32 {
+        let mut mix = self.clone();
+        for (track, own) in mix.tracks.iter_mut().zip(&self.tracks) {
+            track.clips.retain(|c| is_meant(own, c));
+            (track.is_muted, track.is_solo) = (false, false);
+        }
+        mix.tracks.retain(|t| !t.clips.is_empty());
+        // By itself a sound gets a good volume of its own, and the track's fader stays what it is.
+        if let [track] = &mut mix.tracks[..] {
+            (track.gain, track.pan) = (1.0, 0.0);
+        }
+        gain_to_normalise(range.len(), |at, out| mix.render(range.start + at, out))
     }
 
     /// Places worth stopping at: the start, and where clips other than these begin and end.
@@ -651,6 +650,21 @@ mod tests {
         mix.split(&[track], 2000);
         mix.add_track(None);
         (mix, track)
+    }
+
+    #[test]
+    fn tracks_are_normalised_by_what_they_are_together() {
+        let wave = |i: usize| if (i / 50).is_multiple_of(2) { 0.5 } else { -0.5 };
+        let mut mix = Mix::new(sound(S, wave), "a");
+        let first = mix.tracks[0].id;
+        let alone = mix.gain_to_normalise(&[first], &(0..S));
+        let second = mix.add_track(None);
+        mix.insert(second, 0, &Cutting::new(sound(S, wave), "b"));
+        assert!((mix.gain_to_normalise(&[first, second], &(0..S)) - alone / 2.0).abs() < 1e-3);
+        assert!((mix.gain_to_normalise_clips(&mix.clips().map(|c| c.id).collect()) - alone / 2.0).abs() < 1e-3);
+        // The fader of a single track is left out of it.
+        mix.tracks[0].gain = 0.1;
+        assert!((mix.gain_to_normalise(&[first], &(0..S)) - alone).abs() < 1e-3);
     }
 
     #[test]
@@ -786,10 +800,6 @@ mod tests {
         for at in [1000, 3000, 3900, 6000, 8000] {
             assert!((before[at] - after[at]).abs() < 0.01, "{at}: {} {}", before[at], after[at]);
         }
-        let flat = mix.tracks[0].flat(0..10_000);
-        let mut out = vec![0.0; 20_000];
-        flat.render(0, &mut out);
-        assert!((out[6000] - before[3000]).abs() < 0.01);
     }
 
     #[test]

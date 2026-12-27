@@ -53,6 +53,8 @@ struct Row {
     average: f32,
     /// The model got stuck repeating itself and was cut short.
     looped: bool,
+    /// There was more to write than fits.
+    is_cut: bool,
 }
 
 /// How to read a batch of windows.
@@ -256,8 +258,9 @@ impl Whisper {
                 break;
             }
         }
-        for (row, sum) in rows.iter_mut().zip(sums) {
+        for ((row, sum), finished) in rows.iter_mut().zip(sums).zip(finished) {
             row.average = sum / (row.tokens.len() + 1) as f32;
+            row.is_cut = !finished;
         }
         Ok(rows)
     }
@@ -358,7 +361,9 @@ impl Whisper {
             window = window.min((longest + (options.room * 16_000.0) as usize).div_ceil(320) * 320);
         }
         let audio = self.encode(&mel::whisper(clips, window, self.sizes.mels)?)?;
-        let known = |codes: &[String]| codes.iter().filter_map(|c| self.tokens.of_language(c)).collect::<Vec<_>>();
+        // Models before large-v3 have no Cantonese, but write it as Chinese.
+        let token = |code: &String| self.tokens.of_language(code).or_else(|| self.tokens.of_language("zh").filter(|_| code == "yue"));
+        let known = |codes: &[String]| codes.iter().filter_map(token).collect::<Vec<_>>();
         let how = || {
             let allowed = known(&options.languages);
             How {
@@ -376,6 +381,13 @@ impl Whisper {
             .iter()
             .zip(rows)
             .map(|(clip, row)| {
+                if row.is_cut && clip.len() > 4 * 16_000 {
+                    let middle = quiet_middle(clip);
+                    let mut parts = self.read_windows(&[&clip[..middle]], options, cancel)?.concat();
+                    let rest = self.read_windows(&[&clip[middle..]], options, cancel)?.concat();
+                    parts.extend(rest.into_iter().map(|(r, row)| (r.start + middle..r.end + middle, row)));
+                    return Ok(parts);
+                }
                 let Some(main) = row.language else { return Ok(vec![(0..clip.len(), row)]) };
                 let runs = self.language_runs(clip, main, &how())?;
                 if runs.len() < 2 {
@@ -472,6 +484,15 @@ impl Whisper {
         close(&row.tokens[from..], start, length);
         result
     }
+}
+
+/// The quietest moment of the middle third.
+fn quiet_middle(clip: &[f32]) -> usize {
+    const FRAME: usize = 1600;
+    let third = clip.len() / 3;
+    let power = |start: &usize| clip[*start..(*start + FRAME).min(clip.len())].iter().map(|s| s * s).sum::<f32>();
+    let quietest = (third..2 * third).step_by(FRAME / 2).min_by(|a, b| power(a).total_cmp(&power(b)));
+    quietest.map_or(clip.len() / 2, |start| start + FRAME / 2)
 }
 
 fn ids(tokens: &[u32]) -> Array {

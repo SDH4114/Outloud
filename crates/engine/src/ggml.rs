@@ -101,7 +101,7 @@ impl Ggml {
         {
             // It heard a language nobody speaks here: the most confident reading in one of theirs, then.
             let mut best = f32::NEG_INFINITY;
-            for language in allowed.iter().take(4) {
+            for language in &allowed {
                 let reading = self.run(clip, Some(language), options)?;
                 let sure = confidence(&reading);
                 if sure > best {

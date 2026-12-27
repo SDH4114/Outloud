@@ -162,7 +162,9 @@ pub fn start() {
         let brought = crate::earlier::bring_over(&old, &folder);
         if !matches!(brought, Ok(false)) {
             // macOS may ask the user whether the new app may read it, which mustn't hold up the start.
-            go(crate::assistant::bring_key_over);
+            go(|| crate::assistant::bring_key_over(true));
+        } else {
+            go(|| crate::assistant::bring_key_over(false));
         }
         if brought.is_err() {
             // The disk may be full. Then everything stays where it is for now, and the next start tries again.
@@ -170,6 +172,10 @@ pub fn start() {
         }
     }
     let (mut preferences, is_known) = Preferences::load(&folder);
+    if !is_known {
+        // How much of the history to keep is lost with the rest. Until the user says it again, everything stays.
+        preferences.keeps_last = None;
+    }
     words::choose(preferences.language);
     let file = folder.join("history.json");
     let mut history = History::open(&file);
@@ -399,7 +405,13 @@ impl App {
     // The model in memory
 
     /// Makes sure the chosen model is in memory. It takes about half a second, during which the user is already talking.
+    /// What was begun with another one is finished with that first.
     pub fn load_engine(&self) -> bool {
+        if let Some(path) = self.files.model().or_else(|| self.dictation.model())
+            && self.speech.load(&path).is_ok()
+        {
+            return true;
+        }
         let id = self.prefer(|p| p.model.clone());
         let Some(path) = self.models.path(&id) else { return false };
         let is_new = self.speech.loaded().as_deref() != Some(&path);
@@ -423,6 +435,16 @@ impl App {
     /// chip, which takes longer than most dictations last.
     pub fn warm_up(&'static self) {
         if self.load_engine() {
+            self.engine_is_idle();
+        }
+    }
+
+    /// When something has ended: another model may have been chosen meanwhile.
+    pub fn catch_up(&'static self) {
+        let chosen = self.models.path(&self.prefer(|p| p.model.clone()));
+        if chosen.is_some() && self.speech.loaded().is_some_and(|loaded| Some(loaded) != chosen) {
+            go(|| app().warm_up());
+        } else {
             self.engine_is_idle();
         }
     }
@@ -579,7 +601,7 @@ impl App {
             (subtitles::Format::Text, Some(output)) => output.clone(),
             _ => subtitles::render(&entry.transcript, format),
         };
-        self.save_as(format!("{name}.{}", format.extension()), move |path| fs::write(path, &text));
+        self.save_as(format!("{name}.{}", format.extension()), move |path| write_over(path, &text));
     }
     pub fn export_original(&'static self, entry: &Entry) {
         if let Some(file) = self.original(entry) {
@@ -659,6 +681,21 @@ pub fn copy_over(file: &Path, target: &Path) -> io::Result<()> {
     io::copy(&mut fs::File::open(file)?, &mut new)?;
     #[cfg(unix)]
     fs::set_permissions(new.path(), fs::metadata(file)?.permissions())?;
+    new.persist(target)?;
+    Ok(())
+}
+
+/// Writes a file in one step: when that fails, the one that was there is still whole.
+fn write_over(target: &Path, text: &str) -> io::Result<()> {
+    let mut new = tempfile::NamedTempFile::new_in(target.parent().unwrap_or(Path::new(".")))?;
+    io::Write::write_all(&mut new, text.as_bytes())?;
+    #[cfg(unix)]
+    {
+        // A temporary file is for its owner alone.
+        use std::os::unix::fs::PermissionsExt;
+        let wanted = fs::metadata(target).map_or_else(|_| fs::Permissions::from_mode(0o644), |m| m.permissions());
+        fs::set_permissions(new.path(), wanted)?;
+    }
     new.persist(target)?;
     Ok(())
 }

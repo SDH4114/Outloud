@@ -60,6 +60,12 @@ fn percent((wrong, all): (usize, usize)) -> f64 {
 }
 
 fn model(id: &str) -> Outcome<PathBuf> {
+    // A path from here looks just like the name of a repository.
+    if Path::new(id).exists() {
+        let path = std::path::absolute(id)?;
+        store::format(&path)?;
+        return Ok(path);
+    }
     match store::local(id) {
         Some(path) => Ok(path),
         None => Ok(store::download(id, &Cancel::default(), &mut |_| ())?),
@@ -136,6 +142,9 @@ fn run() -> Outcome<()> {
 fn clips(list: &Path) -> Outcome<Vec<(Clip, Arc<[f32]>)>> {
     let folder = list.parent().unwrap_or(Path::new("."));
     let clips: Vec<Clip> = serde_json::from_slice(&fs::read(list)?)?;
+    if clips.is_empty() {
+        return Err(format!("{} lists no clips", list.display()).into());
+    }
     clips
         .into_iter()
         .map(|clip| {

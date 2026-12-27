@@ -333,13 +333,13 @@ pub fn ShortcutField(
         if listens() {
             return shell::end_capture(None);
         }
-        shell::capture(allows_plain, move |chosen| {
+        let is_listening = shell::capture(allows_plain, move |chosen| {
             listens.set(false);
             if chosen.is_some() {
                 set(chosen);
             }
         });
-        listens.set(true);
+        listens.set(is_listening);
     };
     rsx! {
         button { class: if listens() { "shortcut on" } else { "shortcut" }, onclick: listen, "{label}" }

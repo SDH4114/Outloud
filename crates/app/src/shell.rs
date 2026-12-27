@@ -139,6 +139,8 @@ pub fn show_window() {
 
 /// With its window closed the app lives in the bar alone.
 pub fn window_closed() {
+    // Nobody is choosing a shortcut any more, and the old ones have to work.
+    end_capture(None);
     sys::set_in_dock(false);
 }
 
@@ -235,9 +237,16 @@ impl Shell {
     }
 }
 
+/// Shortcuts were changed during a dictation.
+static IS_LATE: AtomicBool = AtomicBool::new(false);
+
 pub fn register_shortcuts() {
     let preferences = app().preferences();
     sys::on_main(move || {
+        // The one that is held now has yet to be let go, and the one that cancels is wanted too.
+        if app().dictation.busy_with().is_some() {
+            return IS_LATE.store(true, Relaxed);
+        }
         // Someone is choosing a shortcut; this is called again afterwards.
         let taken = SHELL.with_borrow_mut(|shell| shell.capture.is_none().then(|| shell.register(&preferences)));
         if let Some(taken) = taken
@@ -251,6 +260,9 @@ pub fn register_shortcuts() {
 /// The recording ended without the shortcut.
 pub fn reset_shortcuts() {
     on_shell(|shell| shell.watched.iter_mut().for_each(|w| w.logic.reset()));
+    if IS_LATE.swap(false, Relaxed) {
+        register_shortcuts();
+    }
 }
 
 /// Escape, or whatever cancels, is ours only while there is something to cancel: other apps need it too.
@@ -317,7 +329,11 @@ fn lone(event: LoneEvent) {
 // Choosing a new shortcut
 
 /// Waits for the next key or lone modifier; `None` when nothing was chosen. Only on the main thread.
-pub fn capture(allows_plain: bool, done: impl FnOnce(Option<Shortcut>) + 'static) {
+/// Returns whether it does: not during a dictation, which needs its shortcuts.
+pub fn capture(allows_plain: bool, done: impl FnOnce(Option<Shortcut>) + 'static) -> bool {
+    if app().dictation.busy_with().is_some() {
+        return false;
+    }
     let old = SHELL.with_borrow_mut(|shell| {
         // Pressing the old one now mustn't start anything.
         shell.unregister();
@@ -327,6 +343,7 @@ pub fn capture(allows_plain: bool, done: impl FnOnce(Option<Shortcut>) + 'static
     if let Some(old) = old {
         (old.done)(None);
     }
+    true
 }
 
 pub fn end_capture(chosen: Option<Shortcut>) {
@@ -355,6 +372,10 @@ fn capture_lone(event: LoneEvent) {
 /// A key in the main window, before anyone else gets it. Returns whether it was used.
 pub fn key(code: &str, modifiers: Modifiers, is_held: bool) -> bool {
     if let Some(allows_plain) = SHELL.with_borrow(|shell| shell.capture.as_ref().map(|c| c.allows_plain)) {
+        // On Windows pressing a modifier is a key of its own; the other key is still to come.
+        if crate::shortcut::is_modifier_key(code) {
+            return true;
+        }
         let is_plain = modifiers.0 & !Modifiers::SHIFT.0 == 0 && !crate::shortcut::is_function_key(code);
         if !allows_plain && code == "Escape" && modifiers == Modifiers::NONE {
             end_capture(None);

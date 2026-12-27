@@ -278,7 +278,8 @@ fn swap(new: &Path, old: &Path, aside: &Path) -> io::Result<()> {
 /// On Windows a program that runs can't be deleted, but renamed.
 fn aside(file: &Path) -> PathBuf {
     let mut name = file.as_os_str().to_os_string();
-    name.push(".old");
+    // A name nobody else gives a file: what has it is deleted.
+    name.push(".outloud-old");
     name.into()
 }
 
@@ -350,7 +351,7 @@ mod tests {
         fs::write(place.join("a"), "old").unwrap();
         swap_files(&new, &place).unwrap();
         let read = |name: &str| fs::read_to_string(place.join(name)).unwrap();
-        assert_eq!((read("a"), read("b"), read("a.old")), ("new".into(), "new".into(), "old".into()));
+        assert_eq!((read("a"), read("b"), read("a.outloud-old")), ("new".into(), "new".into(), "old".into()));
 
         let app = folder.path().join("app");
         fs::write(&app, "old").unwrap();

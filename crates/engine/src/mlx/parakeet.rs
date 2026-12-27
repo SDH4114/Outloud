@@ -61,25 +61,40 @@ impl Parakeet {
             })
             .collect();
         let layers = int(&encoder["n_layers"])?;
+        let (size, heads) = (int(&encoder["d_model"])?, int(&encoder["n_heads"])?);
+        let memories = int(&config["decoder"]["prednet"]["pred_rnn_layers"])?;
+        if layers == 0 || heads == 0 || size % heads != 0 || memories == 0 {
+            return Err(unsupported());
+        }
         let keep = |name: &str, array| Ok((!name.starts_with("ctc_decoder")).then(|| (name.to_string(), array)));
         let weights = Weights::load(folder, config, Dtype::Bfloat16, keep)?;
-        if !weights.has("joint.joint_net.2.weight") || !weights.has(&format!("encoder.layers.{}.norm_out.weight", layers - 1)) {
+        let last = [
+            "joint.joint_net.2.weight".to_string(),
+            format!("encoder.layers.{}.norm_out.weight", layers - 1),
+            format!("decoder.prediction.dec_rnn.lstm.{}.Wx", memories - 1),
+        ];
+        if !last.iter().all(|name| weights.has(name)) {
             return Err(Error::ModelIncomplete(store::name(folder)));
         }
-        let strings = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
-        let numbers = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|v| v as usize).collect();
+        let strings = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
+        let numbers = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|v| v as usize).collect::<Vec<_>>();
+        let (vocabulary, durations) = (strings(&config["joint"]["vocabulary"]), numbers(&config["model_defaults"]["tdt_durations"]));
+        // Every token, silence, and how long it lasts: a number beyond the lists would end the reading.
+        if weights.get(&last[0]).dim(0) as usize != vocabulary.len() + 1 + durations.len() {
+            return Err(unsupported());
+        }
         Ok(Self {
             weights,
-            vocabulary: strings(&config["joint"]["vocabulary"]),
-            durations: numbers(&config["model_defaults"]["tdt_durations"]),
+            vocabulary,
+            durations,
             fft,
             layers,
-            size: int(&encoder["d_model"])? as i32,
-            heads: int(&encoder["n_heads"])? as i32,
+            size: size as i32,
+            heads: heads as i32,
             subsampling: int(&encoder["subsampling_factor"])?,
             kernel: int(&encoder["conv_kernel_size"])? as i32,
             scales_input: encoder["xscaling"] == true,
-            memories: int(&config["decoder"]["prednet"]["pred_rnn_layers"])?,
+            memories,
             filters: mel::filters(bands, fft),
             window: Array::from_slice(&window, &[fft as i32]),
         })
@@ -261,10 +276,12 @@ impl Parakeet {
     pub fn decode(&self, samples: &[f32], windows: &[Range<usize>], options: &DecodeOptions, cancel: &Cancel) -> Result<Heard> {
         let mut heard = Heard::default();
         for window in windows {
+            // The last token may be said to last longer than the sound does.
+            let length = window.len() as f64 / 16_000.0;
             let pieces = self.transcribe(&samples[window.clone()], cancel)?.into_iter().map(|token| {
                 let piece = &self.vocabulary[token.id];
                 let is_mark = piece.starts_with('<') && piece.ends_with('>');
-                Piece { text: if is_mark { String::new() } else { piece.replace('▁', " ") }, start: token.start, end: token.end }
+                Piece { text: if is_mark { String::new() } else { piece.replace('▁', " ") }, start: token.start.min(length), end: token.end.min(length) }
             });
             heard.segments.extend(phrases(pieces, window.start as f64 / 16_000.0, options.timestamps));
         }

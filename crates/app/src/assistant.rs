@@ -30,7 +30,7 @@ fn ask_server(request: &Request, preferences: &Preferences) -> Result<String, St
     }
     let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).http_status_as_error(false).build().new_agent();
     let mut post = agent.post(format!("{address}/chat/completions"));
-    if let Some(key) = key() {
+    if let Some(key) = key(address) {
         post = post.header("Authorization", format!("Bearer {key}"));
     }
     let body = json!({
@@ -46,25 +46,49 @@ fn ask_server(request: &Request, preferences: &Preferences) -> Result<String, St
     Ok(reply["choices"][0]["message"]["content"].as_str().unwrap_or_default().into())
 }
 
-// The server's key, in the system's own keeping.
+// The servers' keys, in the system's own keeping. Each is for one server: another one mustn't get to see it.
 
-fn entry() -> Option<keyring::Entry> {
-    // A trial must not see or touch the real one.
-    if crate::trial::name().is_some() { None } else { keyring::Entry::new("com.amikolabs.outloud", "assistant").ok() }
+/// The part of an address that says whose it is: `https://api.example.com`.
+pub fn origin(address: &str) -> Option<String> {
+    let (scheme, rest) = address.trim().split_once("://")?;
+    let place = rest.split(['/', '?', '#', '\\']).next()?.rsplit('@').next()?;
+    (!place.is_empty()).then(|| format!("{scheme}://{place}").to_lowercase())
 }
-/// Takes the key over from the app's old name.
-pub fn bring_key_over() {
-    if key().is_none()
-        && let Ok(old) = keyring::Entry::new("com.amikolabs.talky", "assistant").and_then(|old| old.get_password())
+
+fn entry(address: &str) -> Option<keyring::Entry> {
+    // A trial must not see or touch the real ones.
+    if crate::trial::name().is_some() {
+        return None;
+    }
+    keyring::Entry::new("com.amikolabs.outloud", &format!("assistant {}", origin(address)?)).ok()
+}
+/// Up to 0.8 there was one key for whichever address was set, and before that one of Talky's. It goes to the server it was
+/// used with last.
+pub fn bring_key_over(from_talky: bool) {
+    let address = crate::app::app().prefer(|p| p.server_url.clone());
+    let find = |service: &str| {
+        let old = keyring::Entry::new(service, "assistant").ok()?;
+        Some((old.get_password().ok()?, old))
+    };
+    if let Some((old, place)) = find("com.amikolabs.outloud") {
+        if key(&address).is_none() {
+            set_key(&address, &old);
+        }
+        if key(&address).is_some() {
+            let _ = place.delete_credential();
+        }
+    } else if from_talky
+        && key(&address).is_none()
+        && let Some((old, _)) = find("com.amikolabs.talky")
     {
-        set_key(&old);
+        set_key(&address, &old);
     }
 }
-pub fn key() -> Option<String> {
-    entry()?.get_password().ok().filter(|k| !k.is_empty())
+pub fn key(address: &str) -> Option<String> {
+    entry(address)?.get_password().ok().filter(|k| !k.is_empty())
 }
-pub fn set_key(key: &str) {
-    if let Some(entry) = entry() {
+pub fn set_key(address: &str, key: &str) {
+    if let Some(entry) = entry(address) {
         let _ = if key.is_empty() { entry.delete_credential() } else { entry.set_password(key) };
     }
 }
@@ -107,4 +131,18 @@ pub fn targets(preferences: &Preferences) -> Vec<String> {
     all.sort();
     all.dedup();
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_belongs_to_one_server() {
+        assert_eq!(origin("https://API.example.com/v1").as_deref(), Some("https://api.example.com"));
+        assert_eq!(origin(" http://localhost:11434/v1/ ").as_deref(), Some("http://localhost:11434"));
+        assert_eq!(origin("https://api.example.com@evil.example/v1").as_deref(), Some("https://evil.example"));
+        assert_ne!(origin("http://a.example"), origin("https://a.example"));
+        assert_eq!((origin("localhost"), origin("https://")), (None, None));
+    }
 }

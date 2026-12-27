@@ -5,39 +5,84 @@ use crate::{
     sys::{self, Press},
     trial,
 };
-use std::{thread::sleep, time::Duration};
+use std::{cell::Cell, thread::sleep, time::Duration};
 use outloud_core::keystrokes;
 use outloud_engine::Cancel;
 
-/// Delivers `text` the way the user prefers. Returns `false` when the system doesn't let us press keys.
-pub fn deliver(text: &str, preferences: &Preferences, cancel: &Cancel) -> bool {
+/// What became of the text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Delivery {
+    Done,
+    /// The system doesn't let us press keys.
+    Refused,
+    /// Another app has come to the front, and the text isn't for that one.
+    Elsewhere,
+}
+
+/// Whether the app that was in front still is. When the system can't say, nothing is known to have changed.
+pub fn is_still(app: Option<&str>) -> bool {
+    match (app, sys::front_id()) {
+        (Some(app), Some(now)) => app == now,
+        _ => true,
+    }
+}
+
+/// Delivers `text` to the app with this identifier, the way the user prefers.
+pub fn deliver(text: &str, app: Option<&str>, preferences: &Preferences, cancel: &Cancel) -> Delivery {
+    if text.trim().is_empty() {
+        return Delivery::Done;
+    }
     let text = if preferences.adds_space { format!("{text} ") } else { text.into() };
     if preferences.also_copies {
         sys::copy(&text, false);
     }
     // In a trial, whatever is in front belongs to someone who isn't trying Outloud out.
     let is_done = match preferences.output {
-        Output::HistoryOnly => return true,
+        Output::HistoryOnly => return Delivery::Done,
         _ if trial::name().is_some() => false,
-        Output::Typing => sys::type_keys(&keystrokes::typing(&text), &|| cancel.is_cancelled()),
-        Output::Pasting => paste(&text, !preferences.also_copies),
+        _ if !is_still(app) => return Delivery::Elsewhere,
+        // Without the clipboard, which another program may be holding on to, there are still the keys.
+        Output::Pasting => paste(&text, !preferences.also_copies, cancel).unwrap_or_else(|| type_into(&text, app, cancel)),
+        Output::Typing => type_into(&text, app, cancel),
     };
-    if is_done && preferences.submit != Submit::Off && !cancel.is_cancelled() {
+    if !is_done {
+        return Delivery::Refused;
+    }
+    if !is_still(app) {
+        return Delivery::Elsewhere;
+    }
+    if preferences.submit != Submit::Off {
         // The app needs a moment to take the text in.
         sleep(Duration::from_millis(120));
-        sys::press(if preferences.submit == Submit::Enter { Press::Enter } else { Press::MainEnter });
+        if !cancel.is_cancelled() && is_still(app) {
+            sys::press(if preferences.submit == Submit::Enter { Press::Enter } else { Press::MainEnter });
+        }
     }
-    is_done
+    Delivery::Done
 }
 
-/// Pastes, then puts back what was on the clipboard if it is to be kept.
-fn paste(text: &str, keeps: bool) -> bool {
+/// Long texts take a while, so it's looked at now and then whether they still go to the right app.
+fn type_into(text: &str, app: Option<&str>, cancel: &Cancel) -> bool {
+    let typed = Cell::new(0);
+    let is_stopped = || {
+        typed.set(typed.get() + 1);
+        cancel.is_cancelled() || typed.get() % 16 == 0 && !is_still(app)
+    };
+    sys::type_keys(&keystrokes::typing(text), &is_stopped)
+}
+
+/// Pastes, then puts back what was on the clipboard if it is to be kept. `None` when the clipboard couldn't be used.
+fn paste(text: &str, keeps: bool, cancel: &Cancel) -> Option<bool> {
     if !sys::can_type() {
-        return false;
+        return Some(false);
     }
-    let before = keeps.then(sys::clipboard);
-    sys::copy(text, keeps);
+    let before = if keeps { Some(sys::clipboard()?) } else { None };
+    let is_copied = sys::copy(text, keeps);
     let own = sys::clipboard_count();
+    if !is_copied || cancel.is_cancelled() {
+        before.into_iter().for_each(sys::restore);
+        return is_copied.then_some(true);
+    }
     let is_done = sys::press(Press::Paste);
     if let Some(before) = before {
         sleep(Duration::from_millis(500));
@@ -46,17 +91,22 @@ fn paste(text: &str, keeps: bool) -> bool {
             sys::restore(before);
         }
     }
-    is_done
+    Some(is_done)
 }
 
 /// The front app's selected text, by way of copying it, for apps that don't share it directly.
-pub fn copy_selection(app: Option<&str>) -> String {
+pub fn copy_selection(app: Option<&str>, cancel: &Cancel) -> String {
     // On Windows the same keys stop whatever runs in a terminal when nothing is selected there.
     let stops_programs = cfg!(windows) && app.is_some_and(is_terminal);
     if trial::name().is_some() || stops_programs {
         return String::new();
     }
-    let (before, count) = (sys::clipboard(), sys::clipboard_count());
+    // What can't be put back isn't touched.
+    let Some(before) = sys::clipboard() else { return String::new() };
+    let count = sys::clipboard_count();
+    if cancel.is_cancelled() {
+        return String::new();
+    }
     sys::press(Press::Copy);
     for _ in 0..20 {
         if sys::clipboard_count() != count {

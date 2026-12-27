@@ -209,6 +209,7 @@
 "Keep everything" = "Conservar todo";
 "Keep the last" = "Conservar los últimos";
 "Keeps only what’s selected" = "Deja solo lo seleccionado";
+"Kept in History, as another app came to the front" = "Guardado en el historial: otra app pasó al frente";
 "Kept in History. Allow Accessibility so Outloud can type" = "Guardado en el historial. Permite Accesibilidad para que Outloud pueda escribir";
 "Key" = "Clave";
 "L" = "I";
@@ -217,6 +218,7 @@
 "Later" = "Más tarde";
 "Leave out “um” and “uh”" = "Omitir «eh» y «em»";
 "Leaves the text on the clipboard as well." = "Deja el texto también en el portapapeles.";
+"Let go to finish. Drop a video or audio file anywhere here to get its text." = "Suelta para terminar. Suelta aquí un vídeo o audio para obtener su texto.";
 "Light" = "Claro";
 "Light, dark, or whatever the system uses." = "Claro, oscuro o como el sistema.";
 "Listening" = "Escuchando";
@@ -307,6 +309,8 @@
 "Play or pause" = "Reproducir o pausar";
 "Play sounds on" = "Reproducir sonidos en";
 "Playback" = "Reproducción";
+"Press" = "Pulsa";
+"Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Púlsala otra vez para terminar. Suelta aquí un vídeo o audio para obtener su texto.";
 "Press keys…" = "Pulsa las teclas…";
 "Press to start and stop" = "Pulsar para empezar y parar";
 "Project" = "Proyecto";
@@ -533,6 +537,7 @@
 "right %@" = "%@ derecha";
 "silent" = "en silencio";
 "throws it away" = "la descarta";
+"to talk" = "y habla";
 "v3 trained further by Moondream. Better at mixed languages, just as fast" = "v3 entrenado más a fondo por Moondream. Mejor con idiomas mezclados, igual de rápido";
 "“%@” can’t be found. It may have been deleted, or its disk isn’t connected." = "No se encuentra «%@». Puede que se haya borrado o que su disco no esté conectado.";
 "“%@” can’t be read. Install ffmpeg to open more kinds of files." = "No se puede leer «%@». Instala ffmpeg para abrir más tipos de archivos.";

@@ -83,7 +83,9 @@ impl Rules {
     pub fn start(&self, batch: usize) -> Op<State> {
         let zeros = zeros_dtype(&[batch as i32], Dtype::Int32)?;
         let done = zeros_dtype(&[batch as i32], Dtype::Bool)?;
-        Ok(State { last: zeros.clone(), before_last: zeros.clone(), latest_timestamp: zeros, done })
+        // No token at all; 0 is “!”.
+        let none = &zeros - Array::from(1i32);
+        Ok(State { last: none.clone(), before_last: none, latest_timestamp: zeros, done })
     }
 
     /// The next token of each window, and the logarithm of its likelihood.
@@ -92,7 +94,7 @@ impl Rules {
         if self.timestamps && !first {
             let after = state.last.ge(&self.first_timestamp)?;
             let zero = Array::from(0i32);
-            let paired = after.logical_and(state.before_last.ge(&self.first_timestamp)?.logical_or(state.before_last.eq(zero)?)?)?;
+            let paired = after.logical_and(state.before_last.ge(&self.first_timestamp)?.logical_or(state.before_last.lt(zero)?)?)?;
             let must_pair = after.logical_and(paired.logical_not()?)?;
             // A closing time may be repeated to open the next phrase; otherwise time moves on.
             let later = &state.latest_timestamp + Array::from(1i32);

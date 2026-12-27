@@ -123,6 +123,12 @@ impl Shortcut {
     }
 }
 
+/// `ControlLeft` and the like.
+pub fn is_modifier_key(code: &str) -> bool {
+    let name = code.trim_end_matches("Left").trim_end_matches("Right");
+    ["Control", "Shift", "Alt", "Meta", "OS", "Super", "AltGraph", "CapsLock", "Fn"].contains(&name)
+}
+
 pub fn is_function_key(code: &str) -> bool {
     code.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok())
 }

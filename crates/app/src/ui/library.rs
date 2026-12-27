@@ -14,7 +14,7 @@ use crate::{
 };
 use dioxus::prelude::*;
 use std::time::Duration;
-use outloud_core::{Entry, Kind, subtitles};
+use outloud_core::{Entry, Kind, press::Mode, subtitles};
 
 /// More than this at once makes long histories slow.
 const PAGE: usize = 150;
@@ -106,11 +106,15 @@ fn TalkStrip() -> Element {
     use_topic(Topic::Dictation);
     use_topic(Topic::Models);
     let is_listening = app().dictation.is_listening();
-    let (dictate, cancel) = app().prefer(|p| (p.dictate.clone(), p.cancel.clone()));
+    let (dictate, cancel, mode) = app().prefer(|p| (p.dictate.clone(), p.cancel.clone(), p.press_mode));
     let hint = if is_listening {
         cancel.map(|c| tf("%@ cancels", &[&c.label()])).unwrap_or_default()
     } else if let Some(problem) = app().problem(Purpose::Dictate) {
         problem
+    } else if mode == Mode::Hold {
+        t("Let go to finish. Drop a video or audio file anywhere here to get its text.")
+    } else if mode == Mode::Toggle && !dictate.as_ref().is_some_and(|d| d.is_lone()) {
+        t("Press it again to finish. Drop a video or audio file anywhere here to get its text.")
     } else if dictate.as_ref().is_some_and(|d| d.is_lone()) {
         t("Tap it twice to talk hands-free. Drop a video or audio file anywhere here to get its text.")
     } else {
@@ -119,6 +123,7 @@ fn TalkStrip() -> Element {
     let lacks_microphone = crate::trial::microphone().is_none() && !app().look(|v| v.can_hear);
     let title = match dictate {
         _ if is_listening => rsx! { {t("Listening")} },
+        Some(shortcut) if mode == Mode::Toggle => rsx! { {t("Press")} KeyCap { label: shortcut.label() } {t("to talk")} },
         Some(shortcut) => rsx! { {t("Hold")} KeyCap { label: shortcut.label() } {t("and talk")} },
         None => rsx! { {t("Set a shortcut to talk from any app")} },
     };
@@ -161,6 +166,9 @@ fn InboxStrip() -> Element {
     };
     let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let title = match shortcut {
+        Some(shortcut) if app().prefer(|p| p.press_mode) == Mode::Toggle => {
+            rsx! { {t("Press")} KeyCap { label: shortcut.label() } {t("to talk")} }
+        }
         Some(shortcut) => rsx! { {t("Hold")} KeyCap { label: shortcut.label() } {t("and say a thought")} },
         None => rsx! { {t("Say a thought")} },
     };
@@ -250,7 +258,7 @@ fn EntryRow(entry: Entry) -> Element {
     let menu = move |event: MouseEvent| {
         let (text, named) = (copied.clone(), whole.clone());
         let mut items = vec![
-            Item::new(t("Copy"), "copy", move || sys::copy(&text, false)),
+            Item::new(t("Copy"), "copy", move || _ = sys::copy(&text, false)),
             Item::new(t("Open"), "text-quote", open),
             Item::new(t("Rename…"), "pencil", move || app().ask_to_rename(&named)),
         ];

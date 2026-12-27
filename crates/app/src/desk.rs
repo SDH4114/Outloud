@@ -145,6 +145,8 @@ pub enum Spot {
 pub struct Take {
     pub spot: Spot,
     pub track: u64,
+    /// The tracks it replaces something on.
+    lanes: Vec<u64>,
     pub at: usize,
     /// How much it replaces.
     pub replaces: usize,
@@ -184,6 +186,10 @@ pub struct Sound {
     underneath: Option<Moment>,
     /// A finished take is on its way into the sound.
     is_placing: bool,
+    /// Tells a recording from earlier ones, whose microphones may still be opening.
+    attempts: u64,
+    /// It was ended before the microphone was open.
+    is_unwanted: bool,
     /// As opened, and as last exported.
     opened: Mix,
     saved: Mix,
@@ -371,6 +377,7 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(folder: PathBuf) -> Self {
+        mend_recordings(&folder);
         let sound = Sound {
             phase: Phase::Empty,
             name: String::new(),
@@ -392,6 +399,8 @@ impl Desk {
             before: None,
             underneath: None,
             is_placing: false,
+            attempts: 0,
+            is_unwanted: false,
             opened: Mix::default(),
             saved: Mix::default(),
             original: None,
@@ -669,7 +678,7 @@ impl Desk {
             && self.look(|s| s.phase == Phase::Ready)
         {
             let at = self.look(Sound::head);
-            self.put(&Cutting::new(sound, &stem(path)), spot, at, None);
+            self.put(&Cutting::new(sound, &stem(path)), spot, at, None, None);
         }
     }
 
@@ -752,10 +761,19 @@ impl Desk {
 
     /// Asks what to do with changes that would be lost, and waits. Returns whether to go on.
     pub fn settle(&'static self) -> bool {
-        self.settle_take();
-        if !self.has_changes() {
-            return true;
+        loop {
+            self.settle_take();
+            if !self.has_changes() {
+                return true;
+            }
+            if let Some(answer) = self.ask_about_changes() {
+                return answer;
+            }
         }
+    }
+
+    /// `None` once they are exported: more may have been changed while that took its time.
+    fn ask_about_changes(&'static self) -> Option<bool> {
         let name = self.look(|s| s.name.clone());
         let question = Question::new(
             tf("Export the changes to “%@”?", &[&name]),
@@ -764,9 +782,9 @@ impl Desk {
         );
         match question.wait().button {
             // Everything, whatever is selected: the rest would be gone.
-            0 => self.export(true),
-            2 => true,
-            _ => false,
+            0 if self.export(true) => None,
+            2 => Some(true),
+            _ => Some(false),
         }
     }
 
@@ -1160,17 +1178,24 @@ impl Desk {
     }
 
     /// Puts new sound in and picks it, ready to be heard.
-    fn put(&'static self, cutting: &Cutting, spot: &Spot, at: usize, replaces: Option<Range<usize>>) {
+    /// `lanes` are the tracks it was meant for from the start, whatever was picked since.
+    fn put(&'static self, cutting: &Cutting, spot: &Spot, at: usize, replaces: Option<Range<usize>>, lanes: Option<&[u64]>) {
         self.pause();
-        self.change(|m| match spot {
-            Spot::Here => put_in(m, cutting, replaces, at),
-            Spot::End => {
-                let end = m.mix.track(m.focus).map_or(0, Track::end);
-                put_in(m, cutting, None, end);
-            }
-            Spot::NewTrack => {
-                m.focus = m.mix.add_track(None);
-                put_in(m, cutting, None, at);
+        self.change(|m| {
+            let replaces = match lanes {
+                Some(lanes) => aim(m, lanes, replaces),
+                None => replaces,
+            };
+            match spot {
+                Spot::Here => put_in(m, cutting, replaces, at),
+                Spot::End => {
+                    let end = m.mix.track(m.focus).map_or(0, Track::end);
+                    put_in(m, cutting, None, end);
+                }
+                Spot::NewTrack => {
+                    m.focus = m.mix.add_track(None);
+                    put_in(m, cutting, None, at);
+                }
             }
         });
     }
@@ -1258,10 +1283,12 @@ impl Desk {
             return;
         }
         self.pause();
-        let started = self.with(|s| {
+        let attempt = self.with(|s| {
             if !matches!(s.phase, Phase::Empty | Phase::Ready) {
-                return false;
+                return None;
             }
+            s.attempts += 1;
+            s.is_unwanted = false;
             // A drag that was going on ends where it is.
             s.before = None;
             s.take = (s.phase == Phase::Ready).then(|| {
@@ -1277,16 +1304,14 @@ impl Desk {
                     s.now.focus = s.now.mix.add_track(None);
                     s.select(None, None);
                 }
-                let track = replaced.as_ref().and_then(|_| s.now.lanes.first().copied()).unwrap_or(s.now.focus);
-                Take { spot, track, at, replaces: replaced.map_or(0, |r| r.len()), lead: 0 }
+                let lanes = if replaced.is_some() { s.now.tracks() } else { vec![s.now.focus] };
+                Take { spot, track: lanes[0], lanes, at, replaces: replaced.map_or(0, |r| r.len()), lead: 0 }
             });
             (s.phase, s.recorded) = (Phase::Recording, 0.0);
             s.levels.clear();
-            true
+            Some(s.attempts)
         });
-        if !started {
-            return;
-        }
+        let Some(attempt) = attempt else { return };
         go(move || {
             let microphone = app().prefer(|p| p.microphone.clone());
             let name = format!("{} {}", t("Recording"), stamp());
@@ -1294,7 +1319,16 @@ impl Desk {
                 Ok(recording) => {
                     // It may have been cancelled while the microphone was being opened.
                     let unwanted = self.with(|s| {
-                        if s.phase == Phase::Recording && s.recording.is_none() { s.recording = Some(recording); None } else { Some(recording) }
+                        if s.attempts != attempt || s.phase != Phase::Recording {
+                            return Some(recording);
+                        }
+                        // Ended already, before a word could be heard.
+                        if s.is_unwanted {
+                            s.end_take();
+                            return Some(recording);
+                        }
+                        s.recording = Some(recording);
+                        None
                     });
                     match unwanted {
                         None => {
@@ -1309,8 +1343,16 @@ impl Desk {
                     }
                 }
                 Err(error) => {
-                    self.with(Sound::end_take);
-                    app().alert(error);
+                    let is_own = self.with(|s| {
+                        let is_own = s.attempts == attempt && s.phase == Phase::Recording;
+                        if is_own {
+                            s.end_take();
+                        }
+                        is_own
+                    });
+                    if is_own {
+                        app().alert(error);
+                    }
                 }
             }
         });
@@ -1370,6 +1412,7 @@ impl Desk {
         self.with(|s| {
             let recording = s.recording.take();
             s.is_placing |= recording.is_some();
+            s.is_unwanted = recording.is_none() && s.phase == Phase::Recording && !s.is_placing;
             recording
         })
     }
@@ -1387,7 +1430,7 @@ impl Desk {
                 if let Some(sound) = self.load(&recording.path, true) {
                     let replaces = (take.replaces > 0).then(|| take.at..take.at + take.replaces);
                     let cutting = Cutting::new(sound, &stem(&recording.path)).without_lead(take.lead);
-                    self.put(&cutting, &take.spot, take.at, replaces);
+                    self.put(&cutting, &take.spot, take.at, replaces, Some(&take.lanes));
                 }
             } else {
                 self.read_new(recording.path.clone(), false);
@@ -1433,6 +1476,11 @@ impl Desk {
             return app().alert(tf("There’s already a recording called “%@”.", &[&name]));
         }
         let target = recording.path.with_file_name(format!("{name}.wav"));
+        // The list may not know of every file.
+        let is_own = || matches!((fs::canonicalize(&target), fs::canonicalize(&recording.path)), (Ok(a), Ok(b)) if a == b);
+        if fs::symlink_metadata(&target).is_ok() && !is_own() {
+            return app().alert(tf("There’s already a recording called “%@”.", &[&name]));
+        }
         match fs::rename(&recording.path, &target) {
             Ok(()) => self.with(|s| {
                 if s.original.as_ref() == Some(&recording.path) {
@@ -1533,6 +1581,17 @@ impl Sound {
     }
 }
 
+/// Picks tracks again that were picked when a recording began. Nothing is replaced if they are gone.
+fn aim(m: &mut Moment, lanes: &[u64], replaces: Option<Range<usize>>) -> Option<Range<usize>> {
+    let lanes: Vec<u64> = lanes.iter().copied().filter(|l| m.mix.index(*l).is_some()).collect();
+    let first = lanes.first()?;
+    m.focus = *first;
+    m.chosen.clear();
+    m.selection = replaces.clone();
+    m.lanes = lanes;
+    replaces
+}
+
 /// Puts a cutting on the focused track, in place of `replaced` or at `at`, and picks it.
 fn put_in(m: &mut Moment, cutting: &Cutting, replaced: Option<Range<usize>>, at: usize) {
     if let Some(range) = &replaced {
@@ -1567,6 +1626,16 @@ fn about(format: Format) -> String {
         Format::Flac => "Exact, half the size",
         Format::Mp3 => "Small, for older devices",
     })
+}
+
+/// A crash in the first moments of a recording leaves a header that says there is no sound.
+fn mend_recordings(folder: &Path) {
+    for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = file.path();
+        if path.extension().is_some_and(|e| e == "wav") && wav_seconds(&path).is_ok_and(|s| s == 0.0) {
+            let _ = writer::mend(&path);
+        }
+    }
 }
 
 fn recordings_in(folder: &Path) -> Vec<Recording> {
@@ -1617,6 +1686,21 @@ mod tests {
 
     fn recording(name: &str) -> Recording {
         Recording { path: PathBuf::from(format!("/x/{name}.wav")), date: Utc::now(), seconds: 1.0 }
+    }
+
+    #[test]
+    fn a_take_goes_where_it_was_meant_to() {
+        let sound = |count: usize| SoundEdit::new(Arc::new(outloud_core::SoundSource::from_samples(vec![0.1; count * 2])));
+        let mut m = Moment { mix: Mix::new(sound(3000), "a"), ..Default::default() };
+        let first = m.mix.tracks[0].id;
+        let second = m.mix.add_track(None);
+        m.mix.insert(second, 0, &Cutting::new(sound(3000), "b"));
+        // Something else was picked meanwhile.
+        (m.focus, m.selection, m.lanes) = (first, Some(0..10), vec![first]);
+        let replaces = aim(&mut m, &[second], Some(1000..2000));
+        put_in(&mut m, &Cutting::new(sound(500), "take"), replaces, 1000);
+        assert_eq!((m.mix.tracks[0].end(), m.mix.tracks[1].end()), (3000, 2500));
+        assert_eq!(aim(&mut m, &[99], Some(0..10)), None);
     }
 
     #[test]

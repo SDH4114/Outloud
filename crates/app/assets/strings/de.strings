@@ -209,6 +209,7 @@
 "Keep everything" = "Alles behalten";
 "Keep the last" = "Die letzten behalten";
 "Keeps only what’s selected" = "Behält nur die Auswahl";
+"Kept in History, as another app came to the front" = "Im Verlauf gesichert, weil eine andere App nach vorn kam";
 "Kept in History. Allow Accessibility so Outloud can type" = "Im Verlauf gesichert. Erlaube die Bedienungshilfen, damit Outloud tippen kann";
 "Key" = "Schlüssel";
 "L" = "L";
@@ -217,6 +218,7 @@
 "Later" = "Später";
 "Leave out “um” and “uh”" = "„Ähm“ und „äh“ weglassen";
 "Leaves the text on the clipboard as well." = "Lässt den Text zusätzlich in der Zwischenablage.";
+"Let go to finish. Drop a video or audio file anywhere here to get its text." = "Zum Beenden loslassen. Zieh eine Video- oder Audiodatei irgendwo hierher, um ihren Text zu bekommen.";
 "Light" = "Hell";
 "Light, dark, or whatever the system uses." = "Hell, dunkel oder wie das System.";
 "Listening" = "Hört zu";
@@ -307,6 +309,8 @@
 "Play or pause" = "Abspielen oder anhalten";
 "Play sounds on" = "Töne abspielen über";
 "Playback" = "Wiedergabe";
+"Press" = "Drück";
+"Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Zum Beenden erneut drücken. Zieh eine Video- oder Audiodatei irgendwo hierher, um ihren Text zu bekommen.";
 "Press keys…" = "Tasten drücken…";
 "Press to start and stop" = "Drücken zum Starten und Beenden";
 "Project" = "Projekt";
@@ -533,6 +537,7 @@
 "right %@" = "rechte %@";
 "silent" = "stumm";
 "throws it away" = "verwirft sie";
+"to talk" = "und sprich";
 "v3 trained further by Moondream. Better at mixed languages, just as fast" = "v3, von Moondream weiter trainiert. Besser bei gemischten Sprachen, genauso schnell";
 "“%@” can’t be found. It may have been deleted, or its disk isn’t connected." = "„%@“ ist nicht zu finden. Vielleicht wurde es gelöscht, oder das Laufwerk ist nicht verbunden.";
 "“%@” can’t be read. Install ffmpeg to open more kinds of files." = "„%@“ lässt sich nicht lesen. Installiere ffmpeg, um mehr Dateiarten zu öffnen.";

@@ -116,7 +116,7 @@ pub fn speech_threshold(levels: &[f32]) -> f32 {
 }
 
 /// The recording's quiet and loud ends. The loud end is near the top, so that one short
-/// word in a long silence still counts.
+/// word in a long silence still counts: in an hour of quiet, too, only a fifth of a second is passed over.
 fn range(levels: &[f32]) -> (f32, f32) {
     if levels.is_empty() {
         return (0.0, 0.0);
@@ -124,7 +124,7 @@ fn range(levels: &[f32]) -> (f32, f32) {
     let mut sorted = levels.to_vec();
     sorted.sort_by(f32::total_cmp);
     let n = sorted.len();
-    (sorted[n / 10], sorted[(n - 1).saturating_sub((n / 50).max(4))])
+    (sorted[n / 10], sorted[(n - 1).saturating_sub((n / 50).clamp(4, 10))])
 }
 
 /// The middle of the quietest 200 ms in `range`.
@@ -208,6 +208,9 @@ mod tests {
     fn a_click_is_not_speech() {
         assert!(!has_speech(&[silence(1.0), tone(0.04, 0.2), silence(1.0)].concat()));
         assert!(has_speech(&[silence(1.0), tone(0.4, 0.2), silence(1.0)].concat()));
+        let word = [silence(300.0), tone(0.4, 0.2), silence(300.0)].concat();
+        let found = Chunker::default().chunks(&word);
+        assert!(found.iter().any(|r| r.start <= 300 * 16_000 && r.end >= 300 * 16_000 + 6_400), "{found:?}");
     }
 
     /// Levels measured on real clips: whole sentences as quiet as this, over an even quieter room.

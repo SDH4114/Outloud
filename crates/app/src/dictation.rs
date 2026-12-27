@@ -6,12 +6,14 @@ use crate::{
     audio::{self, Cue, Recorder, SILENCE},
     models::describe,
     prefs::{OverlayStyle, Preferences},
-    shell, sys, typist,
+    shell, sys,
+    typist::{self, Delivery},
     words::{stamp, t, tf},
 };
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -77,6 +79,8 @@ struct State {
     purpose: Option<Purpose>,
     shown: Shown,
     signals: Signals,
+    /// The model it began with, which it keeps until the end.
+    model: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -86,7 +90,7 @@ pub struct Dictation(Mutex<State>);
 const SETTLING: Duration = Duration::from_millis(180);
 
 // Quiets the computer while someone talks, and only ever undoes its own muting.
-static HUSHED: Mutex<Option<u32>> = Mutex::new(None);
+static HUSHED: Mutex<Option<sys::Silenced>> = Mutex::new(None);
 
 fn begin_hush() {
     let mut hushed = HUSHED.lock();
@@ -112,6 +116,12 @@ impl Dictation {
         state.purpose.filter(|_| matches!(state.shown.phase, Phase::Listening | Phase::Finishing))
     }
 
+    /// What someone is dictating with right now.
+    pub fn model(&self) -> Option<PathBuf> {
+        let state = self.0.lock();
+        state.model.clone().filter(|_| matches!(state.shown.phase, Phase::Listening | Phase::Finishing))
+    }
+
     pub fn start(&self, purpose: Purpose) {
         if self.busy_with().is_some() {
             return;
@@ -129,6 +139,7 @@ impl Dictation {
             state.run += 1;
             state.purpose = Some(purpose);
             state.signals = Signals::default();
+            state.model = None;
             state.shown =
                 Shown { phase: Phase::Listening, is_edit: purpose == Purpose::Edit, is_inbox: purpose == Purpose::Inbox, ..Default::default() };
             (state.run, state.signals.clone())
@@ -181,7 +192,7 @@ impl Dictation {
         changed(Topic::Dictation);
         shell::catch_cancel(false);
         shell::reset_shortcuts();
-        app().engine_is_idle();
+        app().catch_up();
     }
 
     /// Changes what is shown, if `run` is still what is going on.
@@ -242,6 +253,8 @@ struct Session {
     signals: Signals,
     preferences: Preferences,
     front: sys::FrontApp,
+    /// Who gets the text.
+    target: Option<String>,
     options: DecodeOptions,
     live: LiveText,
     /// Stretches already decoded for good, and how many samples they cover.
@@ -257,6 +270,7 @@ impl Session {
             signals,
             preferences: app().preferences(),
             front: Default::default(),
+            target: None,
             options: Default::default(),
             live: Default::default(),
             done: vec![],
@@ -349,6 +363,12 @@ impl Session {
         if !app().load_engine() {
             return;
         }
+        {
+            let mut state = dictation.0.lock();
+            if state.run == self.run {
+                state.model = app().speech.loaded();
+            }
+        }
         let quick = DecodeOptions { short_window: true, ..self.options.clone() };
         let mut seen = 0;
         while !self.is_over() && !recorder.is_broken() {
@@ -364,7 +384,7 @@ impl Session {
             }
             if let Some(cut) = chunker::stretch_end(&pending) {
                 let Ok(stretch) = app().speech.hear(pending[..cut].into(), &self.options, &self.signals.preview) else { return };
-                let stretch = self.keeping_words(stretch);
+                let stretch = self.in_its_place(self.keeping_words(stretch));
                 self.live.commit(&stretch.text());
                 self.done.push(stretch);
                 self.done_samples += cut;
@@ -393,6 +413,16 @@ impl Session {
         stretch
     }
 
+    /// With times that count from the beginning of the recording.
+    fn in_its_place(&self, mut stretch: Transcript) -> Transcript {
+        let before = self.done_samples as f64 / SPEECH_RATE as f64;
+        for segment in &mut stretch.segments {
+            segment.start += before;
+            segment.end += before;
+        }
+        stretch
+    }
+
     /// The user's own words and the project's, as a hint of what may come up.
     fn vocabulary(&self) -> String {
         let mut words = self.preferences.words.clone();
@@ -413,6 +443,8 @@ impl Session {
     /// Returns what went wrong without costing any words.
     fn deliver(&mut self, recorder: &Recorder) -> Result<Option<String>, Problem> {
         let released = Instant::now();
+        // One may well look something up while talking. From here on the text is for whatever is in front.
+        self.target = sys::front_id();
         let duration = recorder.count() as f64 / SPEECH_RATE as f64;
         if !app().load_engine() {
             return Err(self.rescue(recorder, Error::NotLoaded, duration));
@@ -422,7 +454,7 @@ impl Session {
         if rest.len() > 3_200 {
             match app().speech.hear(rest.into(), &self.options, &self.signals.all) {
                 Ok(last) => {
-                    let last = self.keeping_words(last);
+                    let last = self.in_its_place(self.keeping_words(last));
                     self.done.push(last);
                 }
                 Err(Error::Cancelled) => return Err(Problem(None)),
@@ -445,6 +477,9 @@ impl Session {
             text = cleanup::remove_hesitations(&text, spoken.as_deref());
         }
         text = snippets::expand(&text, &self.preferences.snippets);
+        if text.trim().is_empty() {
+            return Err(t("Didn’t catch that").into());
+        }
         match self.purpose {
             Purpose::Dictate => self.type_out(text, heard, duration),
             Purpose::Inbox => self.file(text, heard, duration),
@@ -498,7 +533,7 @@ impl Session {
         }
         self.check()?;
         self.record(Kind::Dictation, heard, &text, self.front.name.clone(), duration);
-        Ok(if typist::deliver(&text, &self.preferences, &self.signals.all) { problem } else { Some(cannot_type()) })
+        Ok(self.hand_over(&text, self.target.as_deref()).or(problem))
     }
 
     fn file(&self, text: String, heard: Transcript, duration: f64) -> Result<Option<String>, Problem> {
@@ -509,7 +544,15 @@ impl Session {
     }
 
     fn edit(&self, request: &str, heard: Transcript, duration: f64) -> Result<Option<String>, Problem> {
-        let selection = self.front.selection.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| typist::copy_selection(self.front.id.as_deref()));
+        // The selection is in the app where it began, so the answer mustn't go anywhere else.
+        let app = self.front.id.as_deref();
+        if !typist::is_still(app) {
+            self.record(Kind::Edit, heard, request, self.front.name.clone(), duration);
+            return Ok(Some(is_elsewhere()));
+        }
+        let selection =
+            self.front.selection.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| typist::copy_selection(app, &self.signals.all));
+        self.check()?;
         let text = match assistant::answer(&instructions::edit(&selection, request), &self.preferences) {
             Ok(text) => text,
             Err(error) => {
@@ -520,7 +563,16 @@ impl Session {
         };
         self.check()?;
         self.record(Kind::Edit, heard, &text, self.front.name.clone(), duration);
-        Ok(if typist::deliver(&text, &self.preferences, &self.signals.all) { None } else { Some(cannot_type()) })
+        Ok(self.hand_over(&text, app))
+    }
+
+    /// Returns what kept the text from its place.
+    fn hand_over(&self, text: &str, app: Option<&str>) -> Option<String> {
+        match typist::deliver(text, app, &self.preferences, &self.signals.all) {
+            Delivery::Done => None,
+            Delivery::Refused => Some(cannot_type()),
+            Delivery::Elsewhere => Some(is_elsewhere()),
+        }
     }
 
     fn record(&self, kind: Kind, heard: Transcript, text: &str, source: Option<String>, duration: f64) {
@@ -529,6 +581,10 @@ impl Session {
         entry.source = source;
         app().record(entry);
     }
+}
+
+fn is_elsewhere() -> String {
+    t("Kept in History, as another app came to the front")
 }
 
 fn cannot_type() -> String {

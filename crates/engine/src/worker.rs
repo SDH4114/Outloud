@@ -149,17 +149,24 @@ impl Speech {
         let windows: Arc<[Range<usize>]> = Chunker::default().chunks(&samples).into();
         let mut languages: HashMap<String, usize> = HashMap::new();
         let mut next = 0;
+        let mut model: Option<PathBuf> = None;
         while next < windows.len() {
             before_batch();
             cancel.check()?;
             let (sound, all, options, stop) = (samples.clone(), windows.clone(), options.clone(), cancel.clone());
-            let (heard, done): (Heard, usize) = self.ask(urgency, move |engine| {
+            let wanted = model.take();
+            let (heard, done, path): (Heard, usize, PathBuf) = self.ask(urgency, move |engine| {
                 stop.check()?;
+                // A long file is read by one model, whatever was loaded or let go in between.
+                if let Some(wanted) = wanted.filter(|w| engine.as_ref().is_none_or(|e| e.path != *w)) {
+                    *engine = None;
+                    *engine = Some(Engine::load(&wanted)?);
+                }
                 let engine = engine.as_mut().ok_or(Error::NotLoaded)?;
                 let end = all.len().min(next + engine.batch(&options));
-                Ok((engine.decode(&sound, &all[next..end], &options, &stop)?, end))
+                Ok((engine.decode(&sound, &all[next..end], &options, &stop)?, end, engine.path.clone()))
             })?;
-            next = done;
+            (next, model) = (done, Some(path));
             result.segments.extend(heard.segments);
             for (language, count) in heard.languages {
                 *languages.entry(language).or_default() += count;

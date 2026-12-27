@@ -209,6 +209,7 @@
 "Keep everything" = "すべて残す";
 "Keep the last" = "残す件数";
 "Keeps only what’s selected" = "選択した部分だけを残します";
+"Kept in History, as another app came to the front" = "別のアプリが前面に出たため、履歴に保存しました";
 "Kept in History. Allow Accessibility so Outloud can type" = "履歴に保存しました。Outloud が入力できるようアクセシビリティを許可してください";
 "Key" = "キー";
 "L" = "左";
@@ -217,6 +218,7 @@
 "Later" = "あとで";
 "Leave out “um” and “uh”" = "「えー」「あのー」を省く";
 "Leaves the text on the clipboard as well." = "テキストをクリップボードにも残します。";
+"Let go to finish. Drop a video or audio file anywhere here to get its text." = "放すと終わります。動画か音声ファイルをここにドロップするとテキストになります。";
 "Light" = "ライト";
 "Light, dark, or whatever the system uses." = "ライト、ダーク、またはシステムと同じ。";
 "Listening" = "聞き取り中";
@@ -307,6 +309,8 @@
 "Play or pause" = "再生／一時停止";
 "Play sounds on" = "音の出力先";
 "Playback" = "再生";
+"Press" = "キー";
+"Press it again to finish. Drop a video or audio file anywhere here to get its text." = "もう一度押すと終わります。動画か音声ファイルをここにドロップするとテキストになります。";
 "Press keys…" = "キーを押してください…";
 "Press to start and stop" = "押して開始、もう一度で停止";
 "Project" = "プロジェクト";
@@ -533,6 +537,7 @@
 "right %@" = "右 %@";
 "silent" = "無音";
 "throws it away" = "録音を破棄";
+"to talk" = "を押して話す";
 "v3 trained further by Moondream. Better at mixed languages, just as fast" = "Moondream が追加学習した v3。言語の混在に強く、速さは同じ";
 "“%@” can’t be found. It may have been deleted, or its disk isn’t connected." = "“%@”が見つかりません。削除されたか、ディスクが接続されていない可能性があります。";
 "“%@” can’t be read. Install ffmpeg to open more kinds of files." = "“%@”を読み込めません。ffmpeg をインストールすると、より多くの形式を開けます。";

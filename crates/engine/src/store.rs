@@ -113,11 +113,19 @@ fn repository_folder(repository: &str) -> PathBuf {
     folder().join(format!("models--{}", repository.replace('/', "--")))
 }
 
-fn snapshot(repository: &str) -> Option<PathBuf> {
-    let folder = repository_folder(repository);
-    let commit = fs::read_to_string(folder.join("refs").join("main")).ok()?;
-    let snapshot = folder.join("snapshots").join(commit.trim());
-    snapshot.is_dir().then_some(snapshot)
+/// Every downloaded revision of a repository, the current one first. Files that a newer one didn't need stay in older ones.
+fn snapshots(whole: &Path) -> Vec<PathBuf> {
+    let current = fs::read_to_string(whole.join("refs").join("main")).unwrap_or_default();
+    let mut names = contents(&whole.join("snapshots"));
+    names.sort_by_key(|name| (name != current.trim(), name.clone()));
+    names.into_iter().map(|name| whole.join("snapshots").join(name)).filter(|s| s.is_dir()).collect()
+}
+
+fn find(whole: &Path, file: Option<&str>) -> Option<PathBuf> {
+    snapshots(whole).into_iter().find_map(|snapshot| match file {
+        Some(file) => Some(snapshot.join(file)).filter(|f| f.is_file()),
+        None => is_complete(&snapshot).then_some(snapshot),
+    })
 }
 
 /// Where the model is on disk; `None` if it isn't, or only partly.
@@ -127,11 +135,7 @@ pub fn local(id: &str) -> Option<PathBuf> {
         return format(&path).is_ok().then_some(path);
     }
     let (repository, file) = split(id)?;
-    let snapshot = snapshot(&repository)?;
-    match file {
-        Some(file) => Some(snapshot.join(file)).filter(|f| f.is_file()),
-        None => is_complete(&snapshot).then_some(snapshot),
-    }
+    find(&repository_folder(&repository), file)
 }
 
 fn is_complete(folder: &Path) -> bool {
@@ -182,17 +186,18 @@ pub fn others(known: &HashSet<String>) -> Vec<(String, u64)> {
     let mut found = vec![];
     for name in contents(&folder()) {
         let Some(repository) = name.strip_prefix("models--").map(|n| n.replacen("--", "/", 1)) else { continue };
-        let Some(snapshot) = snapshot(&repository) else { continue };
+        let whole = folder().join(&name);
         if cfg!(target_os = "macos")
             && !known.contains(&repository)
-            && let Ok(megabytes) = inspect(&snapshot)
+            && let Some(Ok(megabytes)) = find(&whole, None).map(|snapshot| inspect(&snapshot))
         {
             found.push((repository.clone(), megabytes));
         }
-        for file in contents(&snapshot).into_iter().filter(|f| is_ggml(f)) {
+        let files: HashSet<_> = snapshots(&whole).iter().flat_map(|s| contents(s)).filter(|f| is_ggml(f)).collect();
+        for file in files {
             let id = format!("{repository}/{file}");
             if !known.contains(&id)
-                && let Ok(megabytes) = inspect(&snapshot.join(&file))
+                && let Some(Ok(megabytes)) = find(&whole, Some(&file)).map(|file| inspect(&file))
             {
                 found.push((id, megabytes));
             }
@@ -202,12 +207,17 @@ pub fn others(known: &HashSet<String>) -> Vec<(String, u64)> {
     found
 }
 
-/// Whether there is a model in a folder or in those inside it.
+/// Whether there is a model in a folder or in those inside it, or something else worth keeping.
 fn has_models(folder: &Path) -> bool {
-    contents(folder).iter().any(|f| {
-        let path = folder.join(f);
-        if path.is_dir() { has_models(&path) } else { is_ggml(f) || f.ends_with(".safetensors") }
+    files_in(folder).iter().any(|f| {
+        let is_big = || fs::metadata(f).is_ok_and(|m| m.len() > 5_000_000);
+        is_ggml(&name(f)) || f.extension().is_some_and(|e| e == "safetensors") || is_big()
     })
+}
+
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let all = contents(folder).into_iter().map(|name| folder.join(name));
+    all.flat_map(|path| if path.is_dir() { files_in(&path) } else { vec![path] }).collect()
 }
 
 /// Deletes a downloaded model from the shared cache. A file or folder the user brought along is theirs to delete.
@@ -217,21 +227,29 @@ pub fn delete(id: &str) -> std::io::Result<()> {
     }
     let Some((repository, file)) = split(id) else { return Ok(()) };
     let whole = repository_folder(&repository);
-    if let (Some(file), Some(snapshot)) = (file, snapshot(&repository)) {
-        let link = snapshot.join(file);
-        // The cache holds links to the real files.
-        let real = fs::canonicalize(&link).ok().filter(|r| fs::canonicalize(&whole).is_ok_and(|w| r.starts_with(w)));
-        if link.exists() {
-            fs::remove_file(&link)?;
-        }
-        if let Some(real) = real.filter(|r| r.exists()) {
-            fs::remove_file(real)?;
-        }
-        if has_models(&snapshot) {
-            return Ok(());
+    if whole.exists() { delete_from(&whole, file) } else { Ok(()) }
+}
+
+/// Takes one model out of a repository's folder, which may hold others: more files, or other revisions.
+fn delete_from(whole: &Path, file: Option<&str>) -> std::io::Result<()> {
+    let mut freed = HashSet::new();
+    for snapshot in snapshots(whole) {
+        let names = file.map_or_else(|| contents(&snapshot).into_iter().filter(|n| is_wanted(n)).collect(), |f| vec![f.to_string()]);
+        for link in names.iter().map(|name| snapshot.join(name)) {
+            // The cache holds links to the real files.
+            freed.extend(fs::canonicalize(&link));
+            if fs::symlink_metadata(&link).is_ok() {
+                fs::remove_file(&link)?;
+            }
         }
     }
-    if whole.exists() { fs::remove_dir_all(whole) } else { Ok(()) }
+    let left = whole.join("snapshots");
+    if !has_models(&left) {
+        return fs::remove_dir_all(whole);
+    }
+    let used: HashSet<_> = files_in(&left).iter().filter_map(|f| fs::canonicalize(f).ok()).collect();
+    let own = fs::canonicalize(whole)?;
+    freed.difference(&used).filter(|f| f.starts_with(&own) && f.exists()).try_for_each(fs::remove_file)
 }
 
 // Downloading
@@ -571,6 +589,52 @@ mod tests {
         assert!(matches!(inspect(folder.path()), Err(Error::ModelIncomplete(_))));
         fs::write(folder.path().join("config.json"), r#"{"model_type":"llama","vocab_size":32000}"#).unwrap();
         assert!(matches!(inspect(folder.path()), Err(Error::UnsupportedModel(_))));
+    }
+
+    #[test]
+    fn deleting_a_model_leaves_the_others() {
+        let folder = tempfile::tempdir().unwrap();
+        let whole = folder.path();
+        let add = |revision: &str, name: &str, blob: &str| {
+            let blob = whole.join("blobs").join(blob);
+            fs::create_dir_all(blob.parent().unwrap()).unwrap();
+            fs::write(&blob, "x").unwrap();
+            place(&blob, &whole.join("snapshots").join(revision).join(name)).unwrap();
+        };
+        add("old", "a.gguf", "1");
+        add("old", "b.gguf", "2");
+        add("new", "b.gguf", "2");
+        add("new", "config.json", "3");
+        add("new", "model.safetensors", "4");
+        fs::create_dir(whole.join("refs")).unwrap();
+        fs::write(whole.join("refs/main"), "new").unwrap();
+        let has = |name| find(whole, Some(name)).is_some();
+        assert!(has("a.gguf"), "it's only in the older revision");
+        assert!(find(whole, None).unwrap().ends_with("new"));
+
+        delete_from(whole, None).unwrap();
+        assert!(find(whole, None).is_none() && has("a.gguf") && has("b.gguf"));
+        delete_from(whole, Some("b.gguf")).unwrap();
+        assert!(!has("b.gguf") && has("a.gguf"));
+        if cfg!(unix) {
+            assert_eq!(contents(&whole.join("blobs")), ["1"]);
+        }
+        delete_from(whole, Some("a.gguf")).unwrap();
+        assert!(!whole.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_another_revision_still_uses_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let whole = folder.path();
+        let blob = whole.join("blobs/1");
+        fs::create_dir_all(whole.join("blobs")).unwrap();
+        fs::write(&blob, "x").unwrap();
+        place(&blob, &whole.join("snapshots/old/a.gguf")).unwrap();
+        place(&blob, &whole.join("snapshots/new/same.gguf")).unwrap();
+        delete_from(whole, Some("a.gguf")).unwrap();
+        assert_eq!(fs::read_to_string(whole.join("snapshots/new/same.gguf")).unwrap(), "x");
     }
 
     #[test]

@@ -142,7 +142,7 @@ impl WavFile {
         }
         self.bytes += length;
         self.since_header += length;
-        if self.since_header > 1 << 19 {
+        if self.since_header > 1 << 16 {
             self.header()?;
         }
         Ok(())
@@ -161,6 +161,23 @@ impl WavFile {
     pub fn finish(mut self) -> io::Result<()> {
         self.header()
     }
+}
+
+/// Writes the lengths into the header of a `WavFile` that was never finished.
+pub fn mend(path: &Path) -> io::Result<()> {
+    let mut file = File::options().read(true).write(true).open(path)?;
+    let mut header = [0; 44];
+    io::Read::read_exact(&mut file, &mut header)?;
+    let bytes = u32::try_from(file.metadata()?.len() - 44).unwrap_or(u32::MAX - 36);
+    if &header[36..40] != b"data" || header[40..] != [0; 4] || bytes == 0 {
+        return Ok(());
+    }
+    let frame = u32::from(header[32]).max(1);
+    let bytes = bytes / frame * frame;
+    file.seek(io::SeekFrom::Start(4))?;
+    file.write_all(&(36 + bytes).to_le_bytes())?;
+    file.seek(io::SeekFrom::Start(40))?;
+    file.write_all(&bytes.to_le_bytes())
 }
 
 #[cfg(test)]
@@ -189,6 +206,21 @@ mod tests {
             assert!(speech.len().abs_diff(16_000) < 1_400, "{format:?}: {}", speech.len());
         }
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), Format::available().len(), "nothing is left lying around");
+    }
+
+    #[test]
+    fn a_recording_cut_off_by_a_crash_is_mended() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.wav");
+        let mut file = WavFile::create(&path, 48_000, 1, 24).unwrap();
+        file.write(&[0.5; 1000]).unwrap();
+        file.file.flush().unwrap();
+        std::mem::forget(file);
+        let length = |path: &Path| u32::from_le_bytes(std::fs::read(path).unwrap()[40..44].try_into().unwrap());
+        assert_eq!(length(&path), 0);
+        mend(&path).unwrap();
+        assert_eq!(length(&path), 3000);
+        assert_eq!(media::sound(&path, &Cancel::default(), &mut |_| ()).unwrap().count, 1000);
     }
 
     #[test]

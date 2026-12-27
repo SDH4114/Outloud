@@ -6,7 +6,7 @@ use super::{
     use_topic,
 };
 use crate::{
-    app::{Topic, app, go},
+    app::{Topic, app},
     assistant,
     audio::{self, Cue, SoundDevice},
     dialogs::{Button, Question},
@@ -361,13 +361,21 @@ pub fn App() -> Element {
     let chosen = languages.iter().position(|(l, _)| *l == p.language).unwrap_or(0);
     let names: Vec<_> = languages.iter().map(|(_, name)| name.clone()).collect();
     let is_new = p.language != at_start;
+    let mut is_waiting = use_signal(|| false);
+    let begin = move |_| {
+        is_waiting.set(true);
+        spawn(async move {
+            away(restart).await;
+            is_waiting.set(false);
+        });
+    };
     rsx! {
         SettingsPage {
             Card { title: "Looks",
                 Row {
                     title: "App language", info: "The language of menus and buttons, not of what you say.",
                     note: if is_new { t("Takes effect when Outloud opens again") } else { String::new() },
-                    if is_new { button { onclick: move |_| restart(), {t("Restart")} } }
+                    if is_new { button { disabled: is_waiting(), onclick: begin, {t(if is_waiting() { "Waiting" } else { "Restart" })} } }
                     Choice { title: "App language", names, chosen, set: move |i: usize| app().set(|p| p.language = languages[i].0) }
                 }
                 ChoiceRow { title: "Theme", info: "Light, dark, or whatever the system uses.", options: themes, value: p.theme, set: move |new| app().set(|p| p.theme = new) }
@@ -442,14 +450,23 @@ fn Version() -> Element {
 }
 
 fn restart() {
-    go(|| {
-        if app().desk.settle() {
-            app().end();
-            sys::on_main(|| {
-                sys::restart();
-                crate::app::leave();
-            });
+    let is_busy = || app().dictation.busy_with().is_some() || app().files.is_running();
+    loop {
+        // Not while someone talks or files are read: that would be lost.
+        while is_busy() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
         }
+        if !app().desk.settle() {
+            return;
+        }
+        if !is_busy() {
+            break;
+        }
+    }
+    app().end();
+    sys::on_main(|| {
+        sys::restart();
+        crate::app::leave();
     });
 }
 
@@ -470,7 +487,7 @@ fn Place_(title: String, info: String, folder: PathBuf) -> Element {
 pub fn Assistant() -> Element {
     use_topic(Topic::Preferences);
     let p = app().preferences();
-    let mut key = use_signal(|| assistant::key().unwrap_or_default());
+    let mut key = use_signal(|| assistant::key(&app().prefer(|p| p.server_url.clone())).unwrap_or_default());
     let mut outcome = use_signal(|| None::<String>);
     let mut is_trying = use_signal(|| false);
     let mut choices = vec![(prefs::Assistant::Off, t("Off"))];
@@ -496,7 +513,13 @@ pub fn Assistant() -> Element {
                 }
                 if p.assistant == prefs::Assistant::Server {
                     Row { title: "Address", info: "Any server with an OpenAI-style chat API. Your text goes to that address, and nowhere else.",
-                        TextField { class: "wide", label: t("Address"), hint: "http://localhost:11434/v1", value: p.server_url.clone(), set: move |text| app().set(|p| p.server_url = text) }
+                        TextField { class: "wide", label: t("Address"), hint: "http://localhost:11434/v1", value: p.server_url.clone(), set: move |text: String| {
+                            // Each server has a key of its own.
+                            if assistant::origin(&text) != assistant::origin(&app().prefer(|p| p.server_url.clone())) {
+                                key.set(assistant::key(&text).unwrap_or_default());
+                            }
+                            app().set(|p| p.server_url = text);
+                        } }
                     }
                     Row { title: "Model", info: "The model’s name as the server knows it.",
                         TextField { class: "wide", label: t("Model"), hint: t("Name of the model"), value: p.server_model.clone(), set: move |text| app().set(|p| p.server_model = text) }
@@ -505,7 +528,7 @@ pub fn Assistant() -> Element {
                         TextField {
                             class: "wide", secret: true, label: t("Key"), value: key(),
                             set: move |text: String| {
-                                assistant::set_key(&text);
+                                assistant::set_key(&app().prefer(|p| p.server_url.clone()), &text);
                                 key.set(text);
                             },
                         }

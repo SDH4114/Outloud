@@ -1,4 +1,4 @@
-use crate::Transcript;
+use crate::{Transcript, text};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Format {
@@ -43,7 +43,7 @@ pub fn paragraphs(transcript: &Transcript) -> String {
     let mut length = 0;
     let mut previous_end = 0.0;
     for segment in &transcript.segments {
-        let sentence_over = result.last().and_then(|p| p.last()).is_some_and(|t| t.ends_with(['.', '?', '!', '…']));
+        let sentence_over = result.last().and_then(|p| p.last()).is_some_and(|t| t.ends_with(['.', '?', '!', '…', '。', '？', '！']));
         if result.is_empty() || segment.start - previous_end > 2.0 || sentence_over && length > 500 {
             result.push(vec![]);
             length = 0;
@@ -52,7 +52,7 @@ pub fn paragraphs(transcript: &Transcript) -> String {
         length += segment.text.chars().count();
         previous_end = segment.end;
     }
-    result.iter().map(|p| p.join(" ")).collect::<Vec<_>>().join("\n\n")
+    result.iter().map(text::join).collect::<Vec<_>>().join("\n\n")
 }
 
 /// `1:02:03`, or `2:03` within the first hour.
@@ -86,6 +86,8 @@ mod tests {
         assert!(render(&transcript(), Format::Vtt).starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n"));
         assert_eq!(render(&transcript(), Format::Text), "Раз.\n\nДва.");
         assert_eq!(render(&transcript(), Format::Timestamped), "[0:00] Раз.\n[1:01:01] Два.\n");
+        let chinese = Transcript { segments: vec![Segment::new(0.0, 1.0, "你好。"), Segment::new(1.0, 2.0, "再见。")], language: None };
+        assert_eq!(render(&chinese, Format::Text), "你好。再见。");
         assert!(render(&Transcript::default(), Format::Srt).is_empty());
     }
 }

@@ -169,7 +169,8 @@ impl crate::app::App {
             self.set(|p| p.own_models.push(own));
         }
         let state = path.or_else(|| store::local(&id)).map_or(State::Missing, State::Ready);
-        self.models.change(|s| s.states.insert(id.clone(), state));
+        // It may be on its way already.
+        self.models.change(|s| if !s.downloads.contains_key(&id) { drop(s.states.insert(id.clone(), state)) });
         self.use_model(&id);
     }
 
@@ -230,11 +231,18 @@ impl crate::app::App {
 
     pub fn download_model(&'static self, id: &str) {
         let (id, cancel) = (id.to_string(), Cancel::default());
-        let is_running = self.models.change(|s| {
-            s.states.insert(id.clone(), State::Downloading(0.0));
-            s.downloads.insert(id.clone(), cancel.clone()).is_some()
+        let is_new = self.models.change(|s| {
+            let is_new = !s.downloads.contains_key(&id);
+            if is_new {
+                s.states.insert(id.clone(), State::Downloading(0.0));
+                s.downloads.insert(id.clone(), cancel.clone());
+            }
+            is_new
         });
-        debug_assert!(!is_running, "a download is started once");
+        // Two would write to the same file.
+        if !is_new {
+            return;
+        }
         go(move || {
             // It may be here already, and only have failed to load: a file of the user's own can't be downloaded at all.
             let result = store::local(&id).map_or_else(|| store::download(&id, &cancel, &mut |share| {

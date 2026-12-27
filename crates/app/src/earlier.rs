@@ -1,5 +1,6 @@
 //! The app was called Talky up to 0.7. The first start under the new name takes everything over from it.
 
+use serde_json::Value;
 use std::{fs, io, path::Path};
 
 /// Copies what the app had under its old name, unless this one already has something of its own. Returns whether it did.
@@ -57,18 +58,33 @@ fn readdress(file: &Path, old: &Path, new: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::InvalidData => return Ok(()),
         Err(error) => return Err(error),
     };
-    let mut changed = text.clone();
-    for ending in ["/", "\\"] {
-        let inner = |path: &Path| {
-            let quoted = serde_json::to_string(&format!("{}{ending}", path.to_string_lossy())).unwrap_or_default();
-            quoted[1..quoted.len() - 1].to_string()
-        };
-        changed = changed.replace(&inner(old), &inner(new));
-        // The Swift app wrote its addresses as links.
-        let link = |path: &Path| inner(path).replace(' ', "%20");
-        changed = changed.replace(&link(old), &link(new));
+    let Ok(mut all) = serde_json::from_str::<Value>(&text) else { return Ok(()) };
+    let (old, new) = (old.to_string_lossy(), new.to_string_lossy());
+    // The Swift app wrote its addresses as links.
+    let link = |path: &str| format!("file://{}", path.replace(' ', "%20"));
+    let is_changed = move_paths(&mut all, &[(old.to_string(), new.to_string()), (link(&old), link(&new))]);
+    if is_changed { fs::write(file, serde_json::to_vec(&all)?) } else { Ok(()) }
+}
+
+/// Changes what is a path into the old folder as a whole. What people said or wrote stays word for word.
+fn move_paths(value: &mut Value, moves: &[(String, String)]) -> bool {
+    const WORDS: [&str; 6] = ["text", "output", "title", "words", "snippets", "instructions"];
+    match value {
+        Value::String(text) => {
+            let moved = moves.iter().find_map(|(old, new)| {
+                let rest = text.strip_prefix(old.as_str())?;
+                rest.starts_with(['/', '\\']).then(|| format!("{new}{rest}"))
+            });
+            moved.map(|moved| *text = moved).is_some()
+        }
+        // `|`, not `||`: all of them are to be changed.
+        Value::Array(items) => items.iter_mut().fold(false, |any, item| move_paths(item, moves) | any),
+        Value::Object(fields) => {
+            let paths = fields.iter_mut().filter(|(name, _)| !WORDS.contains(&name.as_str()));
+            paths.fold(false, |any, (_, item)| move_paths(item, moves) | any)
+        }
+        _ => false,
     }
-    if changed == text { Ok(()) } else { fs::write(file, changed) }
 }
 
 #[cfg(test)]
@@ -84,13 +100,18 @@ mod tests {
         fs::create_dir_all(old.join("WebView")).unwrap();
         fs::write(old.join("Recordings/a.wav"), "sound").unwrap();
         let quoted = |path: &Path| serde_json::to_string(&path.to_string_lossy()).unwrap();
-        let before = format!("[{},\"{}/Recordings/a.wav\",\"Talky/ stays\"]", quoted(&old.join("Recordings").join("a.wav")), old.to_string_lossy().replace('\\', "\\\\").replace(' ', "%20"));
+        let before = format!("[{},\"file://{}/Recordings/a.wav\",\"Talky/ stays\"]", quoted(&old.join("Recordings").join("a.wav")), old.to_string_lossy().replace('\\', "\\\\").replace(' ', "%20"));
         fs::write(old.join("history.json"), &before).unwrap();
 
         assert!(bring_over(&old, &new).unwrap());
         assert_eq!(fs::read_to_string(new.join("Recordings/a.wav")).unwrap(), "sound");
         assert!(!new.join("WebView").exists() && !new.with_extension("part").exists());
         let after = fs::read_to_string(new.join("history.json")).unwrap();
+        let said = old.join("notes").to_string_lossy().into_owned();
+        let mut entry = serde_json::json!({ "path": said, "transcript": { "segments": [{ "text": said }] } });
+        assert!(move_paths(&mut entry, &[(old.to_string_lossy().into(), "/new".into())]));
+        assert_eq!(entry["transcript"]["segments"][0]["text"], serde_json::json!(said));
+        assert!(entry["path"].as_str().unwrap().starts_with("/new"));
         assert!(after.contains(&quoted(&new.join("Recordings").join("a.wav"))) && after.contains("Outloud/Recordings/a.wav"));
         assert!(after.contains("Talky/ stays") && after.matches("Talky").count() == 1, "{after}");
         assert_eq!(fs::read_to_string(old.join("history.json")).unwrap(), before);

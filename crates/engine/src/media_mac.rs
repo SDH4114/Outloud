@@ -80,7 +80,8 @@ impl Url {
         let bytes = path.as_os_str().as_bytes();
         // SAFETY: the bytes outlive the call, which copies them.
         let url = unsafe { CFURLCreateFromFileSystemRepresentation(null(), bytes.as_ptr(), bytes.len() as isize, 0) };
-        (!url.is_null()).then_some(Self(url))
+        // Not `then_some`: that would make one of nothing, and release it.
+        (!url.is_null()).then(|| Self(url))
     }
 }
 impl Drop for Url {

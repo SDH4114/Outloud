@@ -44,7 +44,7 @@ struct Queue {
 }
 
 #[derive(Default)]
-pub struct Files(Mutex<Queue>);
+pub struct Files(Mutex<Queue>, Mutex<Option<PathBuf>>);
 
 impl Files {
     pub fn jobs(&self) -> Vec<Job> {
@@ -111,7 +111,7 @@ impl Files {
             }
         }
         changed(Topic::Files);
-        app().engine_is_idle();
+        app().catch_up();
     }
 
     fn transcribe(&self, job: &Job) -> Result<(), Error> {
@@ -123,6 +123,18 @@ impl Files {
         if !app().load_engine() {
             return Err(Error::NotLoaded);
         }
+        *self.1.lock() = app().speech.loaded();
+        let result = self.read(job, samples, duration);
+        *self.1.lock() = None;
+        result
+    }
+
+    /// The model a file is being read with, until its end.
+    pub fn model(&self) -> Option<PathBuf> {
+        self.1.lock().clone()
+    }
+
+    fn read(&self, job: &Job, samples: Vec<f32>, duration: f64) -> Result<(), Error> {
         let options = app().prefer(|p| DecodeOptions {
             languages: p.languages.clone(),
             prompt: p.words.join(", "),

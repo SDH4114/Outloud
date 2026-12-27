@@ -209,6 +209,7 @@
 "Keep everything" = "Tout garder";
 "Keep the last" = "Garder les derniers";
 "Keeps only what’s selected" = "Ne garde que la sélection";
+"Kept in History, as another app came to the front" = "Gardé dans l’historique : une autre app est passée devant";
 "Kept in History. Allow Accessibility so Outloud can type" = "Gardé dans l’historique. Autorisez l’accessibilité pour que Outloud puisse écrire";
 "Key" = "Clé";
 "L" = "G";
@@ -217,6 +218,7 @@
 "Later" = "Plus tard";
 "Leave out “um” and “uh”" = "Omettre les « euh » et les « hum »";
 "Leaves the text on the clipboard as well." = "Laisse aussi le texte dans le presse-papiers.";
+"Let go to finish. Drop a video or audio file anywhere here to get its text." = "Relâchez pour terminer. Déposez ici un fichier vidéo ou audio pour obtenir son texte.";
 "Light" = "Clair";
 "Light, dark, or whatever the system uses." = "Clair, sombre, ou comme le système.";
 "Listening" = "À l’écoute";
@@ -307,6 +309,8 @@
 "Play or pause" = "Lecture ou pause";
 "Play sounds on" = "Jouer les sons sur";
 "Playback" = "Lecture";
+"Press" = "Appuyez sur";
+"Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Appuyez de nouveau pour terminer. Déposez ici un fichier vidéo ou audio pour obtenir son texte.";
 "Press keys…" = "Appuyez sur les touches…";
 "Press to start and stop" = "Appuyer pour commencer et arrêter";
 "Project" = "Projet";
@@ -533,6 +537,7 @@
 "right %@" = "%@ droite";
 "silent" = "muet";
 "throws it away" = "le jette";
+"to talk" = "et parlez";
 "v3 trained further by Moondream. Better at mixed languages, just as fast" = "v3 entraîné davantage par Moondream. Meilleur avec les langues mélangées, tout aussi rapide";
 "“%@” can’t be found. It may have been deleted, or its disk isn’t connected." = "« %@ » est introuvable. Il a peut-être été supprimé, ou son disque n’est pas connecté.";
 "“%@” can’t be read. Install ffmpeg to open more kinds of files." = "« %@ » est illisible. Installez ffmpeg pour ouvrir plus de types de fichiers.";

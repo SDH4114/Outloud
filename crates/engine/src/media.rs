@@ -72,11 +72,30 @@ fn mix(samples: &[f32], from: usize, to: usize, out: &mut Vec<f32>) {
         (_, 1) => out.extend(samples.chunks_exact(from).map(|f| f.iter().sum::<f32>() / from as f32)),
         (3, _) => out.extend(samples.chunks_exact(from).flat_map(|f| [f[0] + 0.7 * f[2], f[1] + 0.7 * f[2]].map(|s| s * 0.6))),
         (4, _) => out.extend(samples.chunks_exact(from).flat_map(|f| [f[0] + f[2], f[1] + f[3]].map(|s| s * 0.5))),
-        // Left, right, middle, bass, and those behind: speech is mostly in the middle.
-        _ => out.extend(samples.chunks_exact(from).flat_map(|f| {
-            let behind = if from > 5 { (f[4], f[5]) } else { (f[4], f[4]) };
-            [f[0] + 0.7 * f[2] + 0.7 * behind.0, f[1] + 0.7 * f[2] + 0.7 * behind.1].map(|s| s * 0.5)
-        })),
+        _ => {
+            let shares = shares(from);
+            let scale = 1.2 / shares.iter().map(|s| s.0).sum::<f32>();
+            out.extend(samples.chunks_exact(from).flat_map(|f| {
+                let both = f.iter().zip(&shares).fold((0.0, 0.0), |sum, (s, share)| (sum.0 + s * share.0, sum.1 + s * share.1));
+                [both.0 * scale, both.1 * scale]
+            }));
+        }
+    }
+}
+
+/// How much of each channel goes to the left and to the right, in the usual order: left, right, middle, bass (left out),
+/// and those behind and beside. Speech is mostly in the middle.
+fn shares(channels: usize) -> Vec<(f32, f32)> {
+    const FRONT: [(f32, f32); 3] = [(1.0, 0.0), (0.0, 1.0), (0.7, 0.7)];
+    const BASS: (f32, f32) = (0.0, 0.0);
+    const SIDES: [(f32, f32); 2] = [(0.7, 0.0), (0.0, 0.7)];
+    match channels {
+        5 => [&FRONT[..], &SIDES].concat(),
+        6 => [&FRONT[..], &[BASS], &SIDES].concat(),
+        7 => [&FRONT[..], &[BASS, (0.5, 0.5)], &SIDES].concat(),
+        8 => [&FRONT[..], &[BASS], &SIDES, &SIDES].concat(),
+        // Nobody knows what these are: nothing is lost, at least.
+        _ => (0..channels).map(|i| if i % 2 == 0 { (1.0, 0.0) } else { (0.0, 1.0) }).collect(),
     }
 }
 

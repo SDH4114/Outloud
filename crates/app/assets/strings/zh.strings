@@ -209,6 +209,7 @@
 "Keep everything" = "全部保留";
 "Keep the last" = "保留最近";
 "Keeps only what’s selected" = "只保留选中的部分";
+"Kept in History, as another app came to the front" = "已存入历史记录：另一个应用切换到了前台";
 "Kept in History. Allow Accessibility so Outloud can type" = "已存入历史记录。请允许辅助功能，以便 Outloud 输入文字";
 "Key" = "密钥";
 "L" = "左";
@@ -217,6 +218,7 @@
 "Later" = "稍后";
 "Leave out “um” and “uh”" = "去掉“嗯”“呃”";
 "Leaves the text on the clipboard as well." = "同时把文字留在剪贴板。";
+"Let go to finish. Drop a video or audio file anywhere here to get its text." = "松开即可结束。把视频或音频文件拖到这里任意位置即可得到文字。";
 "Light" = "浅色";
 "Light, dark, or whatever the system uses." = "浅色、深色或跟随系统。";
 "Listening" = "正在聆听";
@@ -307,6 +309,8 @@
 "Play or pause" = "播放或暂停";
 "Play sounds on" = "播放声音的设备";
 "Playback" = "播放";
+"Press" = "按下";
+"Press it again to finish. Drop a video or audio file anywhere here to get its text." = "再按一次即可结束。把视频或音频文件拖到这里任意位置即可得到文字。";
 "Press keys…" = "请按键…";
 "Press to start and stop" = "按一次开始，再按停止";
 "Project" = "项目";
@@ -533,6 +537,7 @@
 "right %@" = "右 %@";
 "silent" = "静音";
 "throws it away" = "丢弃录音";
+"to talk" = "说话";
 "v3 trained further by Moondream. Better at mixed languages, just as fast" = "由 Moondream 进一步训练的 v3。更擅长混合语言，速度相同";
 "“%@” can’t be found. It may have been deleted, or its disk isn’t connected." = "找不到“%@”。它可能已被删除，或所在磁盘未连接。";
 "“%@” can’t be read. Install ffmpeg to open more kinds of files." = "无法读取“%@”。安装 ffmpeg 可打开更多类型的文件。";

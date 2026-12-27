@@ -99,6 +99,8 @@ impl SoundSource {
         }
         let bins = &self.levels[level];
         let first = range.start / size;
-        Loudness::combined(&bins[first..(range.end / size).max(first + 1).min(bins.len())])
+        // The very last bin is a short one, which nothing else would show.
+        let last = if range.end == self.count { bins.len() } else { (range.end / size).max(first + 1).min(bins.len()) };
+        Loudness::combined(&bins[first..last])
     }
 }

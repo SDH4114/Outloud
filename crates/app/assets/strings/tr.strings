@@ -209,6 +209,7 @@
 "Keep everything" = "Her şeyi sakla";
 "Keep the last" = "Son kayıtları sakla";
 "Keeps only what’s selected" = "Yalnızca seçileni bırakır";
+"Kept in History, as another app came to the front" = "Geçmiş’te saklandı: öne başka bir uygulama geçti";
 "Kept in History. Allow Accessibility so Outloud can type" = "Geçmiş’te saklandı. Outloud’un yazabilmesi için Erişilebilirlik izni verin";
 "Key" = "Anahtar";
 "L" = "L";
@@ -217,6 +218,7 @@
 "Later" = "Sonra";
 "Leave out “um” and “uh”" = "“Iıı” ve “eee” seslerini at";
 "Leaves the text on the clipboard as well." = "Metni ayrıca panoda bırakır.";
+"Let go to finish. Drop a video or audio file anywhere here to get its text." = "Bitirmek için bırakın. Metnini almak için buraya bir video veya ses dosyası bırakın.";
 "Light" = "Açık";
 "Light, dark, or whatever the system uses." = "Açık, koyu veya sistemle aynı.";
 "Listening" = "Dinliyor";
@@ -307,6 +309,8 @@
 "Play or pause" = "Çal veya duraklat";
 "Play sounds on" = "Seslerin çalınacağı yer";
 "Playback" = "Çalma";
+"Press" = "Basın:";
+"Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Bitirmek için yeniden basın. Metnini almak için buraya bir video veya ses dosyası bırakın.";
 "Press keys…" = "Tuşlara basın…";
 "Press to start and stop" = "Başlatmak ve durdurmak için bas";
 "Project" = "Proje";
@@ -533,6 +537,7 @@
 "right %@" = "sağ %@";
 "silent" = "sessiz";
 "throws it away" = "kaydı atar";
+"to talk" = "ve konuşun";
 "v3 trained further by Moondream. Better at mixed languages, just as fast" = "v3’ün Moondream tarafından daha da eğitilmiş hali. Karışık dillerde daha iyi, aynı hızda";
 "“%@” can’t be found. It may have been deleted, or its disk isn’t connected." = "“%@” bulunamıyor. Silinmiş olabilir veya diski bağlı değildir.";
 "“%@” can’t be read. Install ffmpeg to open more kinds of files." = "“%@” okunamıyor. Daha fazla dosya türü açmak için ffmpeg kurun.";
