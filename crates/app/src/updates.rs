@@ -15,11 +15,11 @@ use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
-use talky_core::version;
-use talky_engine::{Cancel, Error, store};
+use outloud_core::version;
+use outloud_engine::{Cancel, Error, store};
 
 /// Where releases are published. Each needs the files that scripts/mac.sh and scripts/windows.sh make.
-const REPOSITORY: &str = "SDH4114/Talky";
+const REPOSITORY: &str = "SDH4114/Outloud";
 const OWN: &str = env!("CARGO_PKG_VERSION");
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -91,7 +91,7 @@ impl Release {
 /// In a trial, only an address given for it is asked.
 fn address() -> Option<String> {
     if trial::name().is_some() {
-        return std::env::var("TALKY_UPDATES").ok().filter(|_| cfg!(feature = "trial"));
+        return std::env::var("OUTLOUD_UPDATES").ok().filter(|_| cfg!(feature = "trial"));
     }
     Some(format!("https://api.github.com/repos/{REPOSITORY}/releases/latest"))
 }
@@ -156,14 +156,14 @@ pub fn ask() {
         found
     });
     let Some(release) = found else { return };
-    let mut text = tf("You have %@. Talky restarts by itself; your history and settings stay.", &[&OWN]);
+    let mut text = tf("You have %@. Outloud restarts by itself; your history and settings stay.", &[&OWN]);
     if let Some(notes) = release.body.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         let short: String = notes.chars().take(600).collect();
         text += &format!("\n\n{short}{}", if short.len() < notes.len() { "…" } else { "" });
     }
     let mut later = Button::cancel();
     later.label = t("Later");
-    let title = tf("Talky %@ is out", &[&release.version()]);
+    let title = tf("Outloud %@ is out", &[&release.version()]);
     Question::new(title, text, vec![Button::main(t("Update and restart")), later]).ask(move |answer| {
         change(|s| {
             s.is_asking = false;
@@ -184,7 +184,7 @@ fn update(release: &Release) {
         change(|s| s.status = Status::Found(version));
         let page = release.html_url.clone();
         let text = format!("{why} {}", t("You can also download it from its page."));
-        Question::new(t("Talky wasn’t updated"), text, vec![Button::main(t("Open the page")), Button::cancel()]).ask(move |answer| {
+        Question::new(t("Outloud wasn’t updated"), text, vec![Button::main(t("Open the page")), Button::cancel()]).ask(move |answer| {
             // Only ever a page, whatever the answer from the server says.
             if answer.button == 0 && page.starts_with("https://github.com/") {
                 sys::open_page(&page);
@@ -197,13 +197,13 @@ fn update(release: &Release) {
 fn install(release: &Release) -> Result<(), String> {
     let broken = || t("The download is damaged or incomplete.");
     let (asset, sha) = release.file().ok_or_else(|| t("This version has no file for this computer."))?;
-    let place = sys::own_place().ok_or_else(|| t("Talky can’t replace itself where it is now. Move it to another folder first."))?;
+    let place = sys::own_place().ok_or_else(|| t("Outloud can’t replace itself where it is now. Move it to another folder first."))?;
     let around = if cfg!(windows) { place.as_path() } else { place.parent().unwrap_or(&place) };
     // Beside the app, as only on the same disk one can take the other's place in a single step.
     let folder = tempfile::Builder::new()
-        .prefix(".talky-update-")
+        .prefix(".outloud-update-")
         .tempdir_in(around)
-        .map_err(|_| t("Talky can’t replace itself where it is now. Move it to another folder first."))?;
+        .map_err(|_| t("Outloud can’t replace itself where it is now. Move it to another folder first."))?;
     let archive = folder.path().join("new.zip");
     store::fetch_file(&asset.browser_download_url, &archive, asset.size, sha, &Cancel::default(), &mut |bytes| {
         let share = Status::Downloading((bytes as f64 / asset.size.max(1) as f64 * 100.0).floor() / 100.0);
@@ -214,7 +214,7 @@ fn install(release: &Release) -> Result<(), String> {
     .map_err(|error| if matches!(error, Error::ModelIncomplete(_)) { broken() } else { t("The download didn’t work. Check the connection.") })?;
     let new = folder.path().join("new");
     fs::create_dir(&new).and_then(|()| unpack(&archive, &new)).map_err(|_| broken())?;
-    let new = if cfg!(windows) { new } else { new.join("Talky.app") };
+    let new = if cfg!(windows) { new } else { new.join("Outloud.app") };
     if !sys::is_ours(&new) {
         return Err(broken());
     }
@@ -282,7 +282,7 @@ fn swap_files(new: &Path, folder: &Path) -> io::Result<()> {
         let result = if had_one { swap(&from, &to, &aside(&to)) } else { fs::rename(&from, &to) };
         if let Err(error) = result {
             for (to, had_one) in done.into_iter().rev() {
-                let _ = fs::remove_file(&to).or_else(|_| fs::rename(&to, folder.join(".talky-failed")));
+                let _ = fs::remove_file(&to).or_else(|_| fs::rename(&to, folder.join(".outloud-failed")));
                 if had_one {
                     let _ = fs::rename(aside(&to), &to);
                 }
@@ -297,7 +297,7 @@ fn swap_files(new: &Path, folder: &Path) -> io::Result<()> {
 /// Clears away what the last update left on Windows, where the old program was still running.
 fn tidy() {
     if let Some(folder) = sys::own_place().filter(|_| cfg!(windows)) {
-        for name in ["Talky.exe", "talky-cli.exe", "WebView2Loader.dll"] {
+        for name in ["Outloud.exe", "outloud-cli.exe", "WebView2Loader.dll"] {
             let _ = fs::remove_file(aside(&folder.join(name)));
         }
     }
@@ -317,8 +317,8 @@ mod tests {
         let read = |digest: &str| -> Release {
             serde_json::from_str(&format!(
                 r#"{{"tag_name":"v9.1.0","body":null,"html_url":"https://github.com/a/b","assets":[
-                {{"name":"Talky-9.1.0-mac.zip","browser_download_url":"m","size":5{digest}}},
-                {{"name":"Talky-9.1.0-windows.zip","browser_download_url":"w","size":5{digest}}}]}}"#
+                {{"name":"Outloud-9.1.0-mac.zip","browser_download_url":"m","size":5{digest}}},
+                {{"name":"Outloud-9.1.0-windows.zip","browser_download_url":"w","size":5{digest}}}]}}"#
             ))
             .unwrap()
         };

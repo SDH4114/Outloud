@@ -1,6 +1,6 @@
 [package]
-name = "talky-core"
-description = "Talky's logic: no models, no interface, no system calls."
+name = "outloud-core"
+description = "Outloud's logic: no models, no interface, no system calls."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

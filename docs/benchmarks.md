@@ -11,9 +11,9 @@ Six clips (70 s), three rounds, taking turns. The other app is the Whisper dicta
 | | Speed, times real time |
 |---|---|
 | Other app, large-v3 Q8 | 7.2–7.6 |
-| Talky, large-v3 8-bit | 10.1–10.5 |
-| Talky, turbo 8-bit | 17.9–18.0 |
-| Talky, turbo 4-bit | 19.1–19.7 |
+| Outloud, large-v3 8-bit | 10.1–10.5 |
+| Outloud, turbo 8-bit | 17.9–18.0 |
+| Outloud, turbo 4-bit | 19.1–19.7 |
 
 The same model is about 1.4 times faster on MLX; with turbo 4-bit it is about 2.6 times. Measured before the language check below was added.
 
@@ -98,7 +98,7 @@ Encoding only the audio plus some silence is quicker than a whole window. With 2
 | 6 s | 215 ms | 3.7% | 6.5% | 20.4% |
 | 10 s | 287 ms | 4.2% | 6.5% | 21.9% |
 
-`talky-cli live` replays speech at its own pace and counts words that were on screen and then changed. On the 17 sentences:
+`outloud-cli live` replays speech at its own pace and counts words that were on screen and then changed. On the 17 sentences:
 
 | | Words rewritten | First text after |
 |---|---|---|
@@ -149,4 +149,4 @@ The same with only Russian spoken before. The 36 FLEURS clips: 0 wrong. Recordin
 
 ## Run it
 
-`talky-cli bench <refs.json> <model>...`, where refs.json lists `{file, lang, text, secs}` with 16-bit mono 16 kHz WAV files beside it.
+`outloud-cli bench <refs.json> <model>...`, where refs.json lists `{file, lang, text, secs}` with 16-bit mono 16 kHz WAV files beside it.

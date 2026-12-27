@@ -12,7 +12,7 @@ use crate::{
     words::{self, count, percent, size, t, tf},
 };
 use dioxus::prelude::*;
-use talky_engine::{store, store::SpeechModel};
+use outloud_engine::{store, store::SpeechModel};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Order {

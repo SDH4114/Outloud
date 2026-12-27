@@ -102,10 +102,34 @@ pub fn Page(
     }
 }
 
+/// A page of the settings, under the tabs that lead to all of them.
 #[component]
-pub fn SettingsPage(title: String, #[props(default = true)] has_back: bool, children: Element) -> Element {
-    let back = has_back.then(|| EventHandler::new(|()| app().go_to(Place::Settings)));
-    rsx! { Page { title: t(&title), back, div { class: "cards", {children} } } }
+pub fn SettingsPage(children: Element) -> Element {
+    use_topic(Topic::View);
+    let current = app().look(|v| v.place);
+    let tabs = [
+        (Place::Settings, "General", "settings"),
+        (Place::Text, "Text", "text-cursor"),
+        (Place::Talking, "While you talk", "audio-lines"),
+        (Place::Shortcuts, "Shortcuts", "command"),
+        (Place::Assistant, "Assistant", "wand-sparkles"),
+        (Place::App, "App", "app-window"),
+    ];
+    rsx! {
+        Page { title: t("Settings"),
+            div { class: "tabs", role: "group", aria_label: t("Settings"),
+                for (place, name, icon) in tabs {
+                    button {
+                        key: "{name}", class: if place == current { "on" }, aria_current: if place == current { "page" },
+                        onclick: move |_| app().go_to(place),
+                        Icon { name: icon }
+                        span { {t(name)} }
+                    }
+                }
+            }
+            div { class: "cards", {children} }
+        }
+    }
 }
 
 #[component]

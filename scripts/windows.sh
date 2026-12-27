@@ -46,19 +46,19 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$tool-gcc"
 # No libraries of the compiler's own to ship. C++'s comes last, as ggml needs it.
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-static -C link-arg=-Wl,--start-group,-l:libstdc++.a,-l:libpthread.a,-lmingwex,-lmsvcrt,-lkernel32,--end-group"
 if [[ "${1:-}" == test ]]; then
-    exec cargo test --release --no-run --target "$target" -p talky
+    exec cargo test --release --no-run --target "$target" -p outloud
 fi
-cargo build --release --target "$target" -p talky -p talky-cli "$@"
+cargo build --release --target "$target" -p outloud -p outloud-cli "$@"
 
 rm -rf dist/windows
 mkdir -p dist/windows
-cp "$CARGO_TARGET_DIR/$target/release/"talky{,-cli}.exe dist/windows/
-mv dist/windows/talky.exe dist/windows/Talky.exe
+cp "$CARGO_TARGET_DIR/$target/release/"outloud{,-cli}.exe dist/windows/
+mv dist/windows/outloud.exe dist/windows/Outloud.exe
 "$tool-strip" dist/windows/*.exe
 # What shows the pages; the browser itself is part of Windows 11.
 cp "$(find "$CARGO_TARGET_DIR/$target/release/build" -path '*/x64/WebView2Loader.dll' | head -1)" dist/windows/
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-zip="dist/Talky-$version-windows.zip"
+zip="dist/Outloud-$version-windows.zip"
 rm -f "$zip"
-(cd dist/windows && zip -q "../../$zip" Talky.exe talky-cli.exe WebView2Loader.dll)
+(cd dist/windows && zip -q "../../$zip" Outloud.exe outloud-cli.exe WebView2Loader.dll)
 echo "$zip ($(du -h "$zip" | cut -f1 | tr -d ' '))"

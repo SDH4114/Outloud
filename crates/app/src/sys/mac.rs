@@ -20,7 +20,7 @@ use std::{
     },
     time::Duration,
 };
-use talky_core::keystrokes::Keystroke;
+use outloud_core::keystrokes::Keystroke;
 
 type Ref = *const c_void;
 
@@ -538,19 +538,16 @@ pub fn open(path: &Path) {
 }
 
 pub fn data_folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Talky")
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Outloud")
 }
 
-fn defaults() -> Retained<AnyObject> {
-    unsafe { msg_send![class!(NSUserDefaults), standardUserDefaults] }
-}
-
-/// What the Swift app saved, which had the same identifier.
+/// What the Swift app saved, under the app's old name.
 pub fn earlier_preferences() -> Option<Vec<u8>> {
     if crate::trial::name().is_some() {
         return None;
     }
-    let data: Option<Retained<NSData>> = unsafe { msg_send![&*defaults(), dataForKey: &*constant("preferences")] };
+    let old: Option<Retained<AnyObject>> = unsafe { msg_send![msg_send![class!(NSUserDefaults), alloc], initWithSuiteName: &*constant("com.amikolabs.talky")] };
+    let data: Option<Retained<NSData>> = unsafe { msg_send![&*old?, dataForKey: &*constant("preferences")] };
     data.map(|d| d.to_vec())
 }
 
@@ -732,13 +729,13 @@ pub fn start_at_login(on: bool) -> Result<(), String> {
 type Answer = extern "C" fn(*mut c_void, bool, *const c_char);
 
 unsafe extern "C" {
-    fn talky_pair(from: *const c_char, to: *const c_char, context: *mut c_void, answer: Answer);
-    fn talky_languages(context: *mut c_void, answer: Answer);
-    fn talky_translate(text: *const c_char, from: *const c_char, to: *const c_char, context: *mut c_void, answer: Answer);
-    fn talky_download(window: *mut c_void, from: *const c_char, to: *const c_char, context: *mut c_void, answer: Answer);
-    fn talky_model_ready() -> bool;
-    fn talky_model_knows(language: *const c_char) -> bool;
-    fn talky_model_ask(system: *const c_char, user: *const c_char, context: *mut c_void, answer: Answer);
+    fn outloud_pair(from: *const c_char, to: *const c_char, context: *mut c_void, answer: Answer);
+    fn outloud_languages(context: *mut c_void, answer: Answer);
+    fn outloud_translate(text: *const c_char, from: *const c_char, to: *const c_char, context: *mut c_void, answer: Answer);
+    fn outloud_download(window: *mut c_void, from: *const c_char, to: *const c_char, context: *mut c_void, answer: Answer);
+    fn outloud_model_ready() -> bool;
+    fn outloud_model_knows(language: *const c_char) -> bool;
+    fn outloud_model_ask(system: *const c_char, user: *const c_char, context: *mut c_void, answer: Answer);
 }
 
 type Reply = Result<String, String>;
@@ -764,7 +761,7 @@ pub const HAS_TRANSLATOR: bool = true;
 
 pub fn pair(from: &str, to: &str) -> Pair {
     let (context, answer) = asking();
-    unsafe { talky_pair(c(from).as_ptr(), c(to).as_ptr(), context, answered) };
+    unsafe { outloud_pair(c(from).as_ptr(), c(to).as_ptr(), context, answered) };
     match wait(answer).as_deref() {
         Ok("ready") => Pair::Ready,
         Ok("download") => Pair::ToDownload,
@@ -773,18 +770,18 @@ pub fn pair(from: &str, to: &str) -> Pair {
 }
 pub fn translator_languages() -> Vec<String> {
     let (context, answer) = asking();
-    unsafe { talky_languages(context, answered) };
+    unsafe { outloud_languages(context, answered) };
     wait(answer).unwrap_or_default().split(',').filter(|c| !c.is_empty()).map(String::from).collect()
 }
 pub fn translate(text: &str, from: &str, to: &str) -> Reply {
     let (context, answer) = asking();
-    unsafe { talky_translate(c(text).as_ptr(), c(from).as_ptr(), c(to).as_ptr(), context, answered) };
+    unsafe { outloud_translate(c(text).as_ptr(), c(from).as_ptr(), c(to).as_ptr(), context, answered) };
     wait(answer)
 }
 /// Call it on the main thread; `done` is told when the languages are here, or weren't wanted.
 pub fn download_languages(window: &Window, from: &str, to: &str, done: impl FnOnce() + Send + 'static) {
     let (context, answer) = asking();
-    unsafe { talky_download(window.ns_window(), c(from).as_ptr(), c(to).as_ptr(), context, answered) };
+    unsafe { outloud_download(window.ns_window(), c(from).as_ptr(), c(to).as_ptr(), context, answered) };
     std::thread::spawn(move || {
         let _ = wait(answer);
         done();
@@ -792,49 +789,57 @@ pub fn download_languages(window: &Window, from: &str, to: &str, done: impl FnOn
 }
 
 pub fn has_model() -> bool {
-    unsafe { talky_model_ready() }
+    unsafe { outloud_model_ready() }
 }
 pub fn model_knows(language: &str) -> bool {
-    unsafe { talky_model_knows(c(language).as_ptr()) }
+    unsafe { outloud_model_knows(c(language).as_ptr()) }
 }
 pub fn ask_model(system: &str, user: &str) -> Reply {
     let (context, answer) = asking();
-    unsafe { talky_model_ask(c(system).as_ptr(), c(user).as_ptr(), context, answered) };
+    unsafe { outloud_model_ask(c(system).as_ptr(), c(user).as_ptr(), context, answered) };
     wait(answer)
 }
 
-/// The system's own files, shared by all apps. Nothing lists them, so this reads the names of the packages.
-pub fn downloaded_languages() -> (Vec<String>, u64) {
-    let (mut codes, mut bytes) = (vec![], 0);
-    let mut folders = vec![PathBuf::from(TRANSLATION)];
-    while let Some(folder) = folders.pop() {
-        for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = file.path();
-            let Ok(about) = std::fs::symlink_metadata(&path) else { continue };
-            if about.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            bytes += std::os::unix::fs::MetadataExt::blocks(&about) * 512;
-            if path.file_name().is_some_and(|n| n == "Info.plist") {
-                codes.extend(package_language(&path));
-            }
+/// The languages for translation with their megabytes, and the megabytes of everything together, as some packages
+/// serve them all. These are the system's own files, shared by all apps, and nothing lists them, so this reads the
+/// names of the packages. Removing one is refused to any app but Apple's (`com.apple.private.translation`).
+pub fn downloaded_languages() -> (Vec<(String, u64)>, u64) {
+    let (mut found, mut all) = (std::collections::BTreeMap::<String, u64>::new(), 0);
+    let inside = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
+    for package in inside(Path::new(TRANSLATION)).iter().flat_map(|purpose| inside(purpose)) {
+        let bytes = room(&package);
+        all += bytes;
+        if let Some(code) = package_name(&package.join("Info.plist")).and_then(|name| package_language(&name)) {
+            *found.entry(code).or_default() += bytes;
         }
     }
-    codes.sort();
-    codes.dedup();
-    (codes, bytes / 1_000_000)
+    (found.into_iter().map(|(code, bytes)| (code, bytes / 1_000_000)).collect(), all / 1_000_000)
+}
+/// How many bytes a folder takes on the disk.
+fn room(path: &Path) -> u64 {
+    let Ok(about) = std::fs::symlink_metadata(path) else { return 0 };
+    if !about.is_dir() {
+        return std::os::unix::fs::MetadataExt::blocks(&about) * 512;
+    }
+    std::fs::read_dir(path).into_iter().flatten().flatten().map(|file| room(&file.path())).sum()
 }
 const TRANSLATION: &str = "/System/Library/AssetsV2/com_apple_MobileAsset_UAF_Translation_Assets";
 
-/// `com.apple.….asset.pb.de` holds a phrase book, `com.apple.….asset.asr.de_DE` the recogniser.
-fn package_language(plist: &Path) -> Option<String> {
+fn package_name(plist: &Path) -> Option<String> {
     let contents: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSDictionary), dictionaryWithContentsOfURL: &*url(plist)] };
     let name: Option<Retained<NSString>> = unsafe { msg_send![&*contents?, objectForKey: &*constant("CFBundleName")] };
-    let name = name?.to_string();
-    let mut parts = name.rsplit('.');
-    let language = parts.next()?.split(['_', '-']).next()?.to_string();
-    matches!(parts.next()?, "pb" | "asr").then_some(language)
+    name.map(|name| name.to_string())
+}
+/// `com.apple.….asset.pb.de` holds a phrase book, `….asr.de_DE` the recogniser, and `….mt.bi-en-es-de.de.20` the
+/// part of the translator for one language; `….mt.bi-en-es-de.20` serves several.
+fn package_language(name: &str) -> Option<String> {
+    let (_, name) = name.split_once(".asset.")?;
+    let parts: Vec<_> = name.split('.').collect();
+    let language = match parts[..] {
+        ["pb" | "asr", language] | ["mt", _, language, _] => language,
+        _ => return None,
+    };
+    Some(language.split(['_', '-']).next()?.to_string())
 }
 pub fn show_downloaded_languages() {
     open(Path::new(TRANSLATION));
@@ -860,10 +865,10 @@ pub fn own_place() -> Option<PathBuf> {
     Some(bundle()).filter(|b| b.extension().is_some_and(|e| e == "app") && !b.to_string_lossy().contains("/AppTranslocation/"))
 }
 
-/// Whether this is Talky, whole and signed.
+/// Whether this is Outloud, whole and signed.
 pub fn is_ours(app: &Path) -> bool {
     let check = std::process::Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict", "-R=identifier \"com.amikolabs.talky\""])
+        .args(["--verify", "--strict", "-R=identifier \"com.amikolabs.outloud\""])
         .arg(app)
         .output();
     check.is_ok_and(|c| c.status.success())
@@ -885,10 +890,10 @@ unsafe extern "C" {
     static __dso_handle: c_void;
 }
 
-/// Timings, never what was said: `log show --info --predicate 'subsystem == "com.amikolabs.talky"'`.
+/// Timings, never what was said: `log show --info --predicate 'subsystem == "com.amikolabs.outloud"'`.
 pub fn log(text: &str) {
     let mut log = LOG.lock().expect("nothing panics here");
-    let log = log.get_or_insert_with(|| Ref2(unsafe { os_log_create(c"com.amikolabs.talky".as_ptr(), c"timing".as_ptr()) }));
+    let log = log.get_or_insert_with(|| Ref2(unsafe { os_log_create(c"com.amikolabs.outloud".as_ptr(), c"timing".as_ptr()) }));
     let text = c(text);
     // One public string, in the layout `os_log` expects.
     let mut buffer = vec![2u8, 1, 0x22, 8];

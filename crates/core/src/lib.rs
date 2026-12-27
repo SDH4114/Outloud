@@ -1,4 +1,4 @@
-//! Talky's logic, apart from models, windows and the system, so that its tests take a second.
+//! Outloud's logic, apart from models, windows and the system, so that its tests take a second.
 
 pub mod chunker;
 pub mod cleanup;

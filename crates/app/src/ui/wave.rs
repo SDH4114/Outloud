@@ -16,7 +16,7 @@ use crate::{
 };
 use dioxus::{html::geometry::WheelDelta, html::input_data::MouseButton, prelude::*};
 use std::{fmt::Write, ops::Range, time::Duration};
-use talky_core::{
+use outloud_core::{
     Loudness, Mix, SoundSource,
     mix::{Clip, Edge},
     sound_edit::{clock, gain, ruler_step},
@@ -823,7 +823,7 @@ pub fn Meter() -> Element {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use talky_core::SoundEdit;
+    use outloud_core::SoundEdit;
 
     /// Two clips of 500 frames, one point each, that meet at 500; and an empty track.
     fn plan() -> Plan {

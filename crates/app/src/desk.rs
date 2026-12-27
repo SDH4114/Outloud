@@ -22,13 +22,13 @@ use std::{
     thread::sleep,
     time::Duration,
 };
-use talky_core::{
+use outloud_core::{
     Mix, SoundEdit, SoundSource,
     mix::{Clip, Cutting, Edge, Track, snap},
     names,
     sound_edit::{clock, gain},
 };
-use talky_engine::{
+use outloud_engine::{
     Cancel, media, store,
     writer::{self, Format},
 };
@@ -1447,7 +1447,7 @@ impl Desk {
                 app().files.add(vec![original], false);
                 return app().show(Some(Place::Files));
             }
-            let folder = std::env::temp_dir().join(format!("talky-text-{}", Uuid::new_v4()));
+            let folder = std::env::temp_dir().join(format!("outloud-text-{}", Uuid::new_v4()));
             let path = folder.join(format!("{name}.wav"));
             let made = fs::create_dir_all(&folder).map_err(|e| e.to_string());
             match made.and_then(|()| writer::write(&part, &path, Format::Wav, &Cancel::default(), &mut |_| ()).map_err(|e| describe(&e))) {

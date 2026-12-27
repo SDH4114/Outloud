@@ -14,7 +14,7 @@ use crate::{
 };
 use dioxus::prelude::*;
 use std::time::Duration;
-use talky_core::{Entry, Kind, subtitles};
+use outloud_core::{Entry, Kind, subtitles};
 
 /// More than this at once makes long histories slow.
 const PAGE: usize = 150;

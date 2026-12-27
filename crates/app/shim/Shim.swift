@@ -18,7 +18,7 @@ private struct Reply: @unchecked Sendable {
 private func text(_ pointer: UnsafePointer<CChar>) -> String { String(cString: pointer) }
 
 /// Answers "ready", "download" or "unknown".
-@_cdecl("talky_pair")
+@_cdecl("outloud_pair")
 public func pair(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?, _ answer: @escaping Answer) {
     let (from, to, reply) = (text(from), text(to), Reply(context: context, answer: answer))
     Task.detached {
@@ -31,7 +31,7 @@ public func pair(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>, _ con
 }
 
 /// Codes of the languages Apple's translator knows, with commas between.
-@_cdecl("talky_languages")
+@_cdecl("outloud_languages")
 public func languages(_ context: UnsafeMutableRawPointer?, _ answer: @escaping Answer) {
     let reply = Reply(context: context, answer: answer)
     Task.detached {
@@ -40,7 +40,7 @@ public func languages(_ context: UnsafeMutableRawPointer?, _ answer: @escaping A
     }
 }
 
-@_cdecl("talky_translate")
+@_cdecl("outloud_translate")
 public func translate(
     _ words: UnsafePointer<CChar>, _ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?,
     _ answer: @escaping Answer
@@ -57,7 +57,7 @@ public func translate(
 }
 
 /// Asks the user and downloads what is missing. Only a view may do that, so an empty one is put in the window for it.
-@_cdecl("talky_download")
+@_cdecl("outloud_download")
 @MainActor public func download(
     _ window: UnsafeMutableRawPointer, _ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?,
     _ answer: @escaping Answer
@@ -95,17 +95,17 @@ private struct Downloader: View {
     }
 }
 
-@_cdecl("talky_model_ready")
+@_cdecl("outloud_model_ready")
 public func modelReady() -> Bool {
     if case .available = SystemLanguageModel(guardrails: .permissiveContentTransformations).availability { true } else { false }
 }
 
-@_cdecl("talky_model_knows")
+@_cdecl("outloud_model_knows")
 public func modelKnows(_ language: UnsafePointer<CChar>) -> Bool {
     SystemLanguageModel.default.supportsLocale(Locale(identifier: text(language)))
 }
 
-@_cdecl("talky_model_ask")
+@_cdecl("outloud_model_ask")
 public func modelAsk(_ system: UnsafePointer<CChar>, _ user: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer?, _ answer: @escaping Answer) {
     let (system, user, reply) = (text(system), text(user), Reply(context: context, answer: answer))
     Task.detached {

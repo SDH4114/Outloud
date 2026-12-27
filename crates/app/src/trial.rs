@@ -1,5 +1,5 @@
 //! Drives a build with the `trial` feature from outside, for checking it without a microphone, permissions or anyone's
-//! real data. Run with TALKY_TRIAL=<name> and send commands to its standard input; `scripts/trial.sh` does.
+//! real data. Run with OUTLOUD_TRIAL=<name> and send commands to its standard input; `scripts/try.sh` does.
 
 use std::path::PathBuf;
 
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub fn name() -> Option<&'static str> {
     #[cfg(feature = "trial")]
     {
-        static NAME: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| std::env::var("TALKY_TRIAL").ok());
+        static NAME: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| std::env::var("OUTLOUD_TRIAL").ok());
         NAME.as_deref()
     }
     #[cfg(not(feature = "trial"))]
@@ -16,12 +16,12 @@ pub fn name() -> Option<&'static str> {
 
 /// Throwaway data.
 pub fn folder() -> Option<PathBuf> {
-    name().map(|name| std::env::temp_dir().join(format!("talky-{name}")))
+    name().map(|name| std::env::temp_dir().join(format!("outloud-{name}")))
 }
 
 /// A sound file that stands in for the microphone.
 pub fn microphone() -> Option<PathBuf> {
-    name().and_then(|_| std::env::var_os("TALKY_FAKE_MIC")).map(PathBuf::from)
+    name().and_then(|_| std::env::var_os("OUTLOUD_FAKE_MIC")).map(PathBuf::from)
 }
 
 #[cfg(not(feature = "trial"))]
@@ -43,8 +43,8 @@ mod driver {
     };
     use dioxus::desktop::DesktopContext;
     use std::{cell::RefCell, fs, path::Path, time::Duration};
-    use talky_core::{SoundSource, instructions::AppStyle, press::Action, snippets::Snippet, subtitles};
-    use talky_engine::writer::Format;
+    use outloud_core::{SoundSource, instructions::AppStyle, press::Action, snippets::Snippet, subtitles};
+    use outloud_engine::writer::Format;
 
     const RATE: f64 = SoundSource::RATE as f64;
 

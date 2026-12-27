@@ -2,7 +2,7 @@
 
 use crate::{Cancel, DecodeOptions, Error, Heard, Piece, Result, language, phrases};
 use std::{ops::Range, path::Path};
-use talky_core::Segment;
+use outloud_core::Segment;
 use transcribe_cpp as cpp;
 use transcribe_cpp::{Feature, TimestampKind};
 

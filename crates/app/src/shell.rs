@@ -33,7 +33,7 @@ use std::{
     },
     time::Instant,
 };
-use talky_core::press::{Action, PressLogic};
+use outloud_core::press::{Action, PressLogic};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 /// One of the shortcuts that start something.
@@ -431,7 +431,7 @@ pub fn refresh_menu() {
                     tray.set_menu(Some(Box::new(tray_menu(&new))));
                     let _ = tray.set_icon_with_as_template(tray_icon(new.is_listening), cfg!(target_os = "macos"));
                 } else {
-                    let builder = TrayIconBuilder::new().with_menu(Box::new(tray_menu(&new))).with_tooltip("Talky");
+                    let builder = TrayIconBuilder::new().with_menu(Box::new(tray_menu(&new))).with_tooltip("Outloud");
                     let builder = builder.with_icon_as_template(cfg!(target_os = "macos"));
                     let builder = tray_icon(new.is_listening).into_iter().fold(builder, |b, icon| b.with_icon(icon));
                     shell.tray = builder.build().ok();
@@ -472,10 +472,10 @@ fn tray_menu(state: &MenuState) -> Menu {
     items.push(Box::new(targets));
     items.push(Box::new(models));
     items.push(Box::new(line()));
-    items.push(Box::new(item("open", "Open Talky", true, None)));
+    items.push(Box::new(item("open", "Open Outloud", true, None)));
     items.push(Box::new(item("settings", "Settings…", true, None)));
     items.push(Box::new(line()));
-    items.push(Box::new(item("quit", "Quit Talky", true, None)));
+    items.push(Box::new(item("quit", "Quit Outloud", true, None)));
     for item in &items {
         let _ = menu.append(&**item);
     }
@@ -490,17 +490,17 @@ pub fn main_menu() -> Option<Menu> {
     let main = |code| Some(Accelerator::new(Some(CMD_OR_CTRL), code));
     let shifted = |code| Some(Accelerator::new(Some(CMD_OR_CTRL | MenuModifiers::SHIFT), code));
     let line = PredefinedMenuItem::separator;
-    let own = Submenu::new("Talky", true);
+    let own = Submenu::new("Outloud", true);
     let _ = own.append_items(&[
-        &PredefinedMenuItem::about(Some(&t("About Talky")), None),
+        &PredefinedMenuItem::about(Some(&t("About Outloud")), None),
         &line(),
         &item("settings", "Settings…", true, main(MenuCode::Comma)),
         &line(),
-        &PredefinedMenuItem::hide(Some(&t("Hide Talky"))),
+        &PredefinedMenuItem::hide(Some(&t("Hide Outloud"))),
         &PredefinedMenuItem::hide_others(Some(&t("Hide Others"))),
         &PredefinedMenuItem::show_all(Some(&t("Show All"))),
         &line(),
-        &item("quit", "Quit Talky", true, main(MenuCode::KeyQ)),
+        &item("quit", "Quit Outloud", true, main(MenuCode::KeyQ)),
     ]);
     let file = Submenu::new(t("File"), true);
     let _ = file.append_items(&[
@@ -582,21 +582,22 @@ pub fn open_files(files: Vec<std::path::PathBuf>) {
     app().files.add(files, false);
 }
 
-/// Five strokes of a voice; in a filled circle while listening.
+/// The O of the name and the sound going out of it; in a filled circle while listening.
 fn tray_icon(is_listening: bool) -> Option<Icon> {
     const SIZE: usize = 44;
     const FINE: usize = 4;
-    let strokes = [0.3f32, 0.62, 0.95, 0.5, 0.26];
-    let room = if is_listening { 0.56 } else { 0.8 };
     let ink = |x: f32, y: f32| {
         let (dx, dy) = (x - 0.5, y - 0.5);
-        let is_stroke = strokes.iter().enumerate().any(|(i, height)| {
-            let (width, height) = (0.045, height * room / 2.0);
-            let across = dx - (i as f32 - 2.0) * room / 4.6;
-            let along = (dy.abs() - (height - width)).max(0.0);
-            across.hypot(along) <= width
-        });
-        if is_listening { dx.hypot(dy) <= 0.47 && !is_stroke } else { is_stroke }
+        let scale = if is_listening { 0.62 } else { 0.92 };
+        let (x, y) = (dx / scale + 0.27, dy / scale);
+        let far = x.hypot(y);
+        // A wave ends round, a little short of a quarter turn.
+        let on_wave = |radius: f32| {
+            let turn = y.atan2(x).clamp(-0.72, 0.72);
+            (x - radius * turn.cos()).hypot(y - radius * turn.sin()) <= 0.048
+        };
+        let is_mark = (far - 0.165).abs() <= 0.055 || on_wave(0.42) || on_wave(0.62);
+        if is_listening { dx.hypot(dy) <= 0.48 && !is_mark } else { is_mark }
     };
     // Black for the Mac, which colours it itself; the voice's own colour elsewhere.
     let colour = if cfg!(target_os = "macos") { [0, 0, 0] } else { [255, 94, 51] };

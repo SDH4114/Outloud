@@ -1,4 +1,4 @@
-//! Talky: say it, and it's written.
+//! Outloud: say it, and it's written.
 
 // A console window has no place next to an app. A trial needs one to talk through.
 #![cfg_attr(all(windows, not(feature = "trial")), windows_subsystem = "windows")]
@@ -10,6 +10,7 @@ mod commands;
 mod desk;
 mod dialogs;
 mod dictation;
+mod earlier;
 mod files;
 mod models;
 mod prefs;

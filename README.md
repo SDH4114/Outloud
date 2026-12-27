@@ -1,4 +1,4 @@
-# Talky
+# Outloud
 
 Dictation and transcription for macOS and Windows that runs entirely on your computer. Hold a key, talk, and the text appears in the app you're in. Drop in a video or audio file and get its transcript.
 
@@ -21,8 +21,8 @@ Dictation and transcription for macOS and Windows that runs entirely on your com
 - **Your words.** Names you add, and names of files and functions from the project you're in, are spelled right.
 - **Snippets**: say "my address", get the address.
 - **Styles**: a different way of writing in each app.
-- **Out of the way**: close the window (⌘W) and Talky stays in the menu bar only; ⌘Q quits.
-- **Updates**: Talky looks for a newer version on GitHub, and asks before installing it. This can be turned off in Settings › App.
+- **Out of the way**: close the window (⌘W) and Outloud stays in the menu bar only; ⌘Q quits.
+- **Updates**: Outloud looks for a newer version on GitHub, and asks before installing it. This can be turned off in Settings › App.
 - **History**, searchable and only on this Mac: the last 10 dictations and 10 files, or as many as you like. Each can be named, exported, copied or deleted by itself.
 
 Editing by voice, styles and some translations need a language model: Apple's on-device one on a Mac, or any server with an OpenAI-style API. They are off until you choose one. Speech recognition never leaves the computer.
@@ -30,7 +30,7 @@ Editing by voice, styles and some translations need a language model: Apple's on
 ## Requirements
 
 - **Mac**: Apple silicon, macOS 26 or later.
-- **Windows**: 64-bit Windows 10 or 11 and a processor with AVX2 (2013 or later). Windows 10 may need [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/); Talky says so if it does. A graphics card with Vulkan makes it faster. The Windows version hasn't been tried on a real Windows computer yet.
+- **Windows**: 64-bit Windows 10 or 11 and a processor with AVX2 (2013 or later). Windows 10 may need [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/); Outloud says so if it does. A graphics card with Vulkan makes it faster. The Windows version hasn't been tried on a real Windows computer yet.
 - Optional: ffmpeg for MKV, WebM and other formats, and for exporting MP3; on Windows also for M4A and FLAC.
 
 ## Build and install
@@ -38,9 +38,9 @@ Editing by voice, styles and some translations need a language model: Apple's on
 You need [Rust](https://rustup.rs), CMake and, for the Mac app, Xcode 26 with the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
 
 ```sh
-scripts/mac.sh                      # builds dist/mac/Talky.app
-cp -R dist/mac/Talky.app /Applications/
-open /Applications/Talky.app
+scripts/mac.sh                      # builds dist/mac/Outloud.app
+cp -R dist/mac/Outloud.app /Applications/
+open /Applications/Outloud.app
 ```
 
 The Windows version is built on a Mac too:
@@ -48,17 +48,19 @@ The Windows version is built on a Mac too:
 ```sh
 brew install mingw-w64 cmake shaderc vulkan-headers spirv-headers rustup
 rustup toolchain install stable && rustup target add x86_64-pc-windows-gnu
-scripts/windows.sh                  # builds dist/Talky-0.7.0-windows.zip
+scripts/windows.sh                  # builds dist/Outloud-0.8.0-windows.zip
 ```
 
-Unpack the zip anywhere and start `Talky.exe`. It isn't signed, so Windows will warn about an unknown publisher.
+Unpack the zip anywhere and start `Outloud.exe`. It isn't signed, so Windows will warn about an unknown publisher.
 
-On first launch Talky downloads the speech model (about 500 MB), and on a Mac asks for two permissions:
+If you used it under its earlier name, Talky, quit that first: Outloud copies its history, settings and recordings on the first launch and leaves the old ones alone. Delete Talky when you no longer need it.
+
+On first launch Outloud downloads the speech model (about 500 MB), and on a Mac asks for two permissions:
 
 - **Microphone**, to hear you.
 - **Accessibility**, to type the text for you and to notice a lone modifier key.
 
-Without a signing certificate the app is signed ad hoc, and macOS may ask for both permissions again after a rebuild. If you have one, set `TALKY_IDENTITY` to its name when building.
+Without a signing certificate the app is signed ad hoc, and macOS may ask for both permissions again after a rebuild. If you have one, set `OUTLOUD_IDENTITY` to its name when building.
 
 ## Use
 
@@ -69,7 +71,7 @@ Without a signing certificate the app is signed ad hoc, and macOS may ask for bo
 | Edit selected text | ⌃⌥Space |
 | Cancel | Escape |
 
-In the sound editor: drag a clip by its name to move it, or below the name to select time. Space plays, S splits, ⌫ deletes and closes the gap, ⇧⌫ leaves it, ⌘T adds a track, ⌥R records on a new one, T keeps only the selection, P shortens pauses, N evens out the volume, R records over the selection or at the playhead, ⇧R at the end, A adds a file, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings can be renamed, and are kept in `~/Library/Application Support/Talky/Recordings`, on Windows in `%LOCALAPPDATA%\Talky\Recordings`.
+In the sound editor: drag a clip by its name to move it, or below the name to select time. Space plays, S splits, ⌫ deletes and closes the gap, ⇧⌫ leaves it, ⌘T adds a track, ⌥R records on a new one, T keeps only the selection, P shortens pauses, N evens out the volume, R records over the selection or at the playhead, ⇧R at the end, A adds a file, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings can be renamed, and are kept in `~/Library/Application Support/Outloud/Recordings`, on Windows in `%LOCALAPPDATA%\Outloud\Recordings`.
 
 Everything else is under Settings: the shortcut, languages and history first, the rest one step further. The interface speaks Azerbaijani, Chinese (simplified), English, French, German, Japanese, Portuguese (Brazil), Russian, Spanish and Turkish.
 
@@ -81,13 +83,13 @@ Whisper Turbo knows the most languages. Parakeet is several times faster, for 25
 
 ## Publish a version
 
-Talky looks at the latest release of the GitHub repository named in `crates/app/src/updates.rs`. Raise `version` in `Cargo.toml`, run `scripts/mac.sh` and `scripts/windows.sh`, and attach `dist/Talky-<version>-mac.zip` and `dist/Talky-<version>-windows.zip` to a release tagged `v<version>`. The repository has to be public.
+Outloud looks at the latest release of the GitHub repository named in `crates/app/src/updates.rs`. Raise `version` in `Cargo.toml`, run `scripts/mac.sh` and `scripts/windows.sh`, and attach `dist/Outloud-<version>-mac.zip` and `dist/Outloud-<version>-windows.zip` to a release tagged `v<version>`. The repository has to be public.
 
 ## Development
 
 ```sh
 cargo test --workspace
-cargo run --release -p talky-cli    # command-line tool for transcribing and benchmarks
+cargo run --release -p outloud-cli    # command-line tool for transcribing and benchmarks
 ```
 
 The earlier version in Swift (0.5) is still in `Core/`, `Sources/` and `Resources/`.

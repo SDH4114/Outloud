@@ -7,8 +7,8 @@ use crate::{
 };
 use parking_lot::Mutex;
 use std::{fs, path::PathBuf, thread, time::Duration};
-use talky_core::{Entry, Kind, SPEECH_RATE};
-use talky_engine::{Cancel, DecodeOptions, Error, Urgency, media, store};
+use outloud_core::{Entry, Kind, SPEECH_RATE};
+use outloud_engine::{Cancel, DecodeOptions, Error, Urgency, media, store};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq)]

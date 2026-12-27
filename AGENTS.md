@@ -1,4 +1,4 @@
-# Talky
+# Outloud
 
 ## Purpose
 On-device dictation and transcription for the Mac and Windows, for anyone in any language. Speed is the reason it exists.
@@ -7,7 +7,7 @@ On-device dictation and transcription for the Mac and Windows, for anyone in any
 Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with a multitrack editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history, updates from GitHub. The interface speaks ten languages.
 
 ## Status
-Version 0.7.0 on the branch `rust`: everything rewritten in Rust, with a Windows build. No release is published and the repository has no remote yet, so the app's own updates have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; don't add to it.
+Version 0.8.0 on the branch `rust`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. No release is published and the repository has no remote yet (the user doesn't want anything on GitHub for now), so the app's own updates have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
 Mac: checked by driving the app with recorded speech (`scripts/try.sh`). Windows: built on a Mac; recognition on the processor and the system layer's tests ran in CrossOver. **Never run on real Windows**: the window, the microphone, shortcuts and Vulkan are unchecked there.
 The agent can't check a real microphone, the global shortcut or typing into other apps on a Mac: they need permissions only the user can give.
 
@@ -17,8 +17,8 @@ Rust 2024. Interface: Dioxus 0.7 desktop (a system web view: WebKit, WebView2) w
 ## Structure
 - `crates/core/`: logic without models or UI, with fast tests.
 - `crates/engine/`: `mlx/` (Mac only), `ggml.rs`, `worker.rs` (`Speech`: one thread owns the model), `store.rs` (models on offer, downloads), `media.rs`, `writer.rs` (export).
-- `crates/app/`: the app. `app.rs` ties it together, `dictation.rs`, `files.rs`, `desk.rs` (sound editor), `updates.rs` (looks for a new version and installs it), `shell.rs` (windows, tray, hot keys), `prefs.rs`, `trial.rs`; `ui/` the pages; `sys/mac.rs` and `sys/windows.rs` have the same functions; `assets/` CSS, icons, `strings/` (a file for each language of the interface), `mac/` (the few strings macOS reads), `languages.tsv` (names of languages).
-- `crates/cli/`: `talky-cli`, to transcribe and benchmark.
+- `crates/app/`: the app. `app.rs` ties it together, `dictation.rs`, `files.rs`, `desk.rs` (sound editor), `updates.rs` (looks for a new version and installs it), `shell.rs` (windows, tray, hot keys), `prefs.rs`, `earlier.rs` (takes data over from Talky), `trial.rs`; `ui/` the pages; `sys/mac.rs` and `sys/windows.rs` have the same functions; `assets/` CSS, icons, `strings/` (a file for each language of the interface), `mac/` (the few strings macOS reads), `logo/` (the drawings the icons are made from), `languages.tsv` (names of languages).
+- `crates/cli/`: `outloud-cli`, to transcribe and benchmark.
 - `.cargo/mac.cmake`, `scripts/`, `docs/` (benchmarks, design, plan).
 - `hand/`: a third-party app kept locally for reference. Git-ignored; copy no code from it and don't name it in the app.
 
@@ -34,10 +34,11 @@ Files wait between batches while someone dictates.
 
 ## Commands
 - `cargo test --workspace`: all tests.
-- `cargo build -p talky --features trial`, then `scripts/try.sh`: drives the app on throwaway data. Commands are in `crates/app/src/trial.rs`.
-- `scripts/mac.sh [trial]`: `dist/mac/Talky.app`, and `dist/Talky-<version>-mac.zip` for a release.
-- `scripts/windows.sh`: `dist/Talky-<version>-windows.zip`, built on a Mac. `scripts/windows.sh test` builds the tests to run on Windows or in CrossOver.
-- `target/release/talky-cli bench <refs.json> <model>…`: accuracy and speed.
+- `cargo build -p outloud --features trial`, then `scripts/try.sh`: drives the app on throwaway data. Commands are in `crates/app/src/trial.rs`.
+- `scripts/mac.sh [trial]`: `dist/mac/Outloud.app`, and `dist/Outloud-<version>-mac.zip` for a release.
+- `scripts/windows.sh`: `dist/Outloud-<version>-windows.zip`, built on a Mac. `scripts/windows.sh test` builds the tests to run on Windows or in CrossOver.
+- `scripts/logo.sh`: the icons, from `assets/logo/*.svg`.
+- `target/release/outloud-cli bench <refs.json> <model>…`: accuracy and speed.
 - `python3 scripts/words.py`: strings missing from `ru.strings`, which a test holds the other languages to; what it still lists now are names and keys.
 - The Swift app: `scripts/app.sh`, `swift test --package-path Core`.
 
@@ -57,7 +58,10 @@ Files wait between batches while someone dictates.
 - A style that changes the language is dropped: Apple’s model likes to answer in the language of the instructions.
 - Never favour the last dictated language: it turned accented English into Russian. See `docs/benchmarks.md`.
 - Parakeet is offered but not the default: it writes nonsense outside its 25 languages.
-- Languages downloaded for translation belong to macOS and have no API to list them: `TranslationLanguages` reads the package names in `/System/Library/AssetsV2`.
+- Languages downloaded for translation belong to macOS: `downloaded_languages` reads the package names in `/System/Library/AssetsV2`. No app can remove them: the files are protected, and `translationd` refuses `_LTTranslator removeLanguages:` without `com.apple.private.translation` (tried on macOS 27.2). So “Remove…” explains and opens System Settings.
+- The settings are tabs that are always in sight, after a list of further pages at the bottom of the first proved unhandy.
+- The first start copies `Application Support/Talky` to `Outloud` and never touches the old one; the key and what the Swift app saved are read under the old identifier.
+- The project's page on amikolabs.com (repository `sdh4114.github.io`) has a demo with its own small Whisper in the browser; it shares no code with the app.
 - Made-up phrases (`TextCleanup.inventions`) are dropped when they are a whole stretch; only subtitle credits and the like are also dropped behind real words.
 - Own models: multilingual Whisper or Parakeet TDT `.safetensors` (Mac), or any speech model transcribe-cpp can read as `.gguf`/`.bin`. Removing one added as a folder never touches the folder.
 - Apple’s translator first, the assistant for pairs it doesn’t know, and the original text with a notice if both fail. Apple’s on-device model doesn’t know Azerbaijani: it returned Russian unchanged.
@@ -68,7 +72,7 @@ Files wait between batches while someone dictates.
 - The words matter most: text goes to history before typing, and a failed style still types the plain text.
 - Text is typed as key events (`Keystroke`) and stays off the clipboard unless the user chooses pasting or copying. A line break is ⇧↩, since ↩ would send a chat message. By itself only voice editing uses ⌘C, for apps that don’t share their selection, and it restores the clipboard.
 
-- Updates: `REPOSITORY` in `updates.rs`; “no release” (404) counts as up to date. A file is installed only with GitHub's SHA-256 and, on a Mac, a whole signature with our identifier. The app swaps itself by renaming, then restarts. In a trial `TALKY_UPDATES` is the address to ask.
+- Updates: `REPOSITORY` in `updates.rs`; “no release” (404) counts as up to date. A file is installed only with GitHub's SHA-256 and, on a Mac, a whole signature with our identifier. The app swaps itself by renaming, then restarts. In a trial `OUTLOUD_UPDATES` is the address to ask.
 - A new text needs a line in every file of `assets/strings/`, or a test fails.
 - “um” is only dropped in languages where it isn't a word (it is in German and Portuguese).
 

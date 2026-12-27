@@ -19,7 +19,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use talky_core::keystrokes::Keystroke;
+use outloud_core::keystrokes::Keystroke;
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WAIT_TIMEOUT, WPARAM},
@@ -72,12 +72,12 @@ fn narrow(text: &[u16]) -> OsString {
     OsString::from_wide(&text[..text.iter().position(|c| *c == 0).unwrap_or(text.len())])
 }
 
-// The main thread, and one Talky at a time
+// The main thread, and one Outloud at a time
 
 static MAIN: AtomicU32 = AtomicU32::new(0);
 /// A window nobody sees, which hands work to the main thread.
 static MESSAGES: AtomicIsize = AtomicIsize::new(0);
-const CLASS: PCWSTR = w!("TalkyMessages");
+const CLASS: PCWSTR = w!("OutloudMessages");
 const WORK: u32 = WM_APP + 1;
 /// Tells a new copy that the old one is about to end.
 const AGAIN: &str = "--again";
@@ -158,18 +158,18 @@ pub fn need_pages() {
     if dioxus::desktop::wry::webview_version().is_ok() {
         return;
     }
-    let text = t("Talky needs Microsoft’s WebView2 to draw its window, and this computer doesn’t have it. Open the page to download it?");
-    let answer = unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Talky"), MB_YESNO | MB_ICONINFORMATION) };
+    let text = t("Outloud needs Microsoft’s WebView2 to draw its window, and this computer doesn’t have it. Open the page to download it?");
+    let answer = unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Outloud"), MB_YESNO | MB_ICONINFORMATION) };
     if answer == IDYES {
         launch("https://developer.microsoft.com/microsoft-edge/webview2/#download");
     }
     std::process::exit(1);
 }
 
-/// Takes the mark that says Talky is running. It goes away with this program.
+/// Takes the mark that says Outloud is running. It goes away with this program.
 fn is_only_one() -> bool {
     unsafe {
-        let Ok(mark) = CreateMutexW(None, false, w!("Local\\TalkyIsRunning")) else { return true };
+        let Ok(mark) = CreateMutexW(None, false, w!("Local\\OutloudIsRunning")) else { return true };
         let patience = if std::env::args().any(|a| a == AGAIN) { 10_000 } else { 0 };
         let state = WaitForSingleObject(mark, patience);
         state != WAIT_TIMEOUT && state != WAIT_FAILED
@@ -623,7 +623,7 @@ pub fn own_place() -> Option<PathBuf> {
 
 /// Whether a folder has the program in it.
 pub fn is_ours(folder: &Path) -> bool {
-    std::fs::read(folder.join("Talky.exe")).is_ok_and(|program| program.starts_with(b"MZ"))
+    std::fs::read(folder.join("Outloud.exe")).is_ok_and(|program| program.starts_with(b"MZ"))
 }
 
 fn launch(what: impl AsRef<OsStr>) {
@@ -632,7 +632,7 @@ fn launch(what: impl AsRef<OsStr>) {
 }
 
 pub fn data_folder() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Talky")
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Outloud")
 }
 pub fn earlier_preferences() -> Option<Vec<u8>> {
     None
@@ -716,7 +716,7 @@ pub fn press_in_window(_: &Window, code: &str, modifiers: u8) {
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub fn starts_at_login() -> bool {
-    registry(RUN, "Talky").is_some()
+    registry(RUN, "Outloud").is_some()
 }
 pub fn start_at_login(on: bool) -> Result<(), String> {
     let status = unsafe {
@@ -726,11 +726,11 @@ pub fn start_at_login(on: bool) -> Result<(), String> {
             let bytes = std::slice::from_raw_parts(line.as_ptr().cast::<u8>(), line.len() * 2);
             let mut key = Default::default();
             RegCreateKeyW(HKEY_CURRENT_USER, &HSTRING::from(RUN), &mut key).ok().map_err(|e| e.message())?;
-            let status = RegSetValueExW(key, w!("Talky"), None, REG_SZ, Some(bytes));
+            let status = RegSetValueExW(key, w!("Outloud"), None, REG_SZ, Some(bytes));
             let _ = RegCloseKey(key);
             status
         } else {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(RUN), w!("Talky"))
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(RUN), w!("Outloud"))
         }
     };
     status.ok().map_err(|e| e.message())
@@ -760,7 +760,7 @@ pub fn model_knows(_: &str) -> bool {
 pub fn ask_model(_: &str, _: &str) -> Reply {
     Err(String::new())
 }
-pub fn downloaded_languages() -> (Vec<String>, u64) {
+pub fn downloaded_languages() -> (Vec<(String, u64)>, u64) {
     (vec![], 0)
 }
 pub fn show_downloaded_languages() {}
@@ -779,7 +779,7 @@ pub fn log(text: &str) {
     if *IS_TRIAL.get_or_init(|| crate::trial::name().is_some()) {
         eprintln!("{text}");
     }
-    let text = wide(format!("Talky: {text}\n"));
+    let text = wide(format!("Outloud: {text}\n"));
     unsafe { OutputDebugStringW(PCWSTR(text.as_ptr())) };
 }
 
@@ -854,7 +854,7 @@ mod tests {
         assert!(!languages().is_empty());
         assert!(can_hear());
         open_apps();
-        assert!(data_folder().ends_with("Talky"));
+        assert!(data_folder().ends_with("Outloud"));
         if let Some(volume) = mute() {
             unmute(volume);
         }

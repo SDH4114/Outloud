@@ -7,8 +7,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::time::Duration;
-use talky_core::instructions::{self, Request};
-use talky_engine::language;
+use outloud_core::instructions::{self, Request};
+use outloud_engine::language;
 
 pub fn answer(request: &Request, preferences: &Preferences) -> Result<String, String> {
     let raw = match preferences.assistant {
@@ -50,7 +50,16 @@ fn ask_server(request: &Request, preferences: &Preferences) -> Result<String, St
 
 fn entry() -> Option<keyring::Entry> {
     // A trial must not see or touch the real one.
-    if crate::trial::name().is_some() { None } else { keyring::Entry::new("com.amikolabs.talky", "assistant").ok() }
+    if crate::trial::name().is_some() { None } else { keyring::Entry::new("com.amikolabs.outloud", "assistant").ok() }
+}
+/// Takes the key over from the app's old name.
+pub fn bring_key_over() {
+    let old = keyring::Entry::new("com.amikolabs.talky", "assistant").and_then(|old| old.get_password());
+    if let Ok(old) = old
+        && key().is_none()
+    {
+        set_key(&old);
+    }
 }
 pub fn key() -> Option<String> {
     entry()?.get_password().ok().filter(|k| !k.is_empty())

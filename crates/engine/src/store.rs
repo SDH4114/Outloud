@@ -367,7 +367,7 @@ fn is_whole(path: &Path, sha: &str) -> std::io::Result<bool> {
 
 fn fetch(url: &str, blob: &Path, (size, sha): (u64, Option<&str>), id: &str, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<()> {
     let unsaved = |_| Error::NotSaved(id.into());
-    let part = blob.with_extension("talky-incomplete");
+    let part = blob.with_extension("outloud-incomplete");
     fs::create_dir_all(blob.parent().unwrap_or(Path::new("."))).map_err(unsaved)?;
     let mut tries = 0;
     loop {

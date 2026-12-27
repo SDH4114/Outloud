@@ -1,12 +1,12 @@
-//! What most people want to change, and behind it the rest by what it's about.
+//! The settings, in tabs by what they are about. What most people want to change comes first.
 
 use super::{
     Item,
-    parts::{Card, Chips, Choice, ChoiceRow, FolderRow, Icon, IconButton, MenuButton, PermissionRows, Row, SettingsPage, ShortcutField, TextArea, TextField, ToggleRow},
+    parts::{Card, Chips, Choice, ChoiceRow, FolderRow, IconButton, MenuButton, PermissionRows, Row, SettingsPage, ShortcutField, TextArea, TextField, ToggleRow},
     use_topic,
 };
 use crate::{
-    app::{Place, Topic, app, go},
+    app::{Topic, app, go},
     assistant,
     audio::{self, Cue, SoundDevice},
     dialogs::{Button, Question},
@@ -18,12 +18,12 @@ use crate::{
 };
 use dioxus::prelude::*;
 use std::{path::PathBuf, time::Duration};
-use talky_core::{
+use outloud_core::{
     instructions::{self, AppStyle},
     press::Mode,
 };
 use crate::updates::{self, Status};
-use talky_engine::{language, store};
+use outloud_engine::{language, store};
 use uuid::Uuid;
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -56,15 +56,8 @@ pub fn Main() -> Element {
     let microphones = microphones.read().clone().flatten().unwrap_or_default();
     let lacks = app().look(|v| !(v.can_hear && v.can_type));
     let modes = named(&[(Mode::Automatic, "Hold or tap"), (Mode::Hold, "Only hold"), (Mode::Toggle, "Press to start and stop")]);
-    let pages = [
-        (Place::Text, "Text", "How it’s put in, and what happens after", "text-cursor"),
-        (Place::Talking, "While you talk", "What you see and hear", "audio-lines"),
-        (Place::Shortcuts, "More shortcuts", "Cancel, voice inbox, editing by voice", "command"),
-        (Place::Assistant, "Assistant and styles", "A language model that edits and rewrites. Optional", "wand-sparkles"),
-        (Place::App, "App", "Language, theme, start-up, storage", "app-window"),
-    ];
     rsx! {
-        SettingsPage { title: "Settings", has_back: false,
+        SettingsPage {
             if lacks { Card { title: "Permissions", PermissionRows {} } }
             Card { title: "Dictation",
                 ShortcutRow { purpose: Purpose::Dictate, info: "Types what you say into the app in front.", shortcut: p.dictate.clone(), standard: Shortcut::DICTATE, set: move |s| app().set(|p| p.dictate = s) }
@@ -79,15 +72,6 @@ pub fn Main() -> Element {
             }
             Card { title: "Languages", Languages {} Translation {} if sys::HAS_TRANSLATOR { Downloaded {} } }
             History {}
-            Card { title: "More",
-                for (place, title, detail, icon) in pages {
-                    button { key: "{title}", class: "row page", onclick: move |_| app().go_to(place),
-                        Icon { name: icon }
-                        div { class: "name", span { {t(title)} } small { {t(detail)} } }
-                        Icon { name: "chevron-right", size: 14 }
-                    }
-                }
-            }
         }
     }
 }
@@ -194,31 +178,43 @@ fn Translation() -> Element {
     }
 }
 
-/// The languages the Mac has for translation, and where they are.
+/// The languages the Mac has for translation, and the way to be rid of one.
 #[component]
 fn Downloaded() -> Element {
     let mut found = use_signal(|| (vec![], 0u64));
     use_future(move || async move {
-        // A download may end at any moment, also one started elsewhere.
+        // A download or a removal may end at any moment, also one started elsewhere.
         loop {
             if let Some(now) = away(sys::downloaded_languages).await
                 && now != *found.peek()
             {
                 found.set(now);
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
         }
     });
-    let (codes, megabytes) = found();
-    let mut names: Vec<_> = codes.iter().map(|c| words::language(c)).collect();
-    names.sort();
-    let note = if codes.is_empty() { t("Nothing yet") } else { format!("{} · {}", names.join(", "), size(megabytes)) };
+    let (languages, megabytes) = found();
+    let mut languages: Vec<_> = languages.into_iter().map(|(code, megabytes)| (words::language(&code), megabytes)).collect();
+    languages.sort();
+    let note = if languages.is_empty() { t("Nothing yet") } else { size(megabytes) };
+    // macOS lets no other app remove them, so this can only lead to where it's done.
+    let remove = |name: String| {
+        let text = "macOS shares these languages between all apps, and only System Settings can remove them. Click Translation Languages at the bottom of the page that opens, and remove %@ there. This list updates by itself.";
+        Question::new(tf("Remove %@?", &[&name]), tf(text, &[&name]), vec![Button::main(t("Open System Settings")), Button::cancel()])
+            .ask(|answer| if answer.button == 0 { sys::manage_downloaded_languages() });
+    };
     rsx! {
-        Row {
-            title: "Downloaded for translation", note,
-            info: "macOS keeps these languages in a system folder, for all apps. To remove one, open System Settings, General, Language & Region, Translation Languages.",
-            button { onclick: move |_| sys::show_downloaded_languages(), {t("Show in Finder")} }
-            button { onclick: move |_| sys::manage_downloaded_languages(), {t("System Settings…")} }
+        div { class: "row stacked",
+            Row { title: "Downloaded for translation", note, info: "Some of the space is shared by all languages.",
+                if !languages.is_empty() { button { onclick: move |_| sys::show_downloaded_languages(), {t("Show in Finder")} } }
+            }
+            for (name, megabytes) in languages {
+                div { key: "{name}", class: "line language",
+                    strong { "{name}" }
+                    span { class: "path", {size(megabytes)} }
+                    button { aria_label: tf("Remove %@?", &[&name]), onclick: move |_| remove(name.clone()), {t("Remove…")} }
+                }
+            }
         }
     }
 }
@@ -259,7 +255,7 @@ fn History() -> Element {
                     button { aria_label: "+", onclick: move |_| choose(limit + 1), "+" }
                 }
             }
-            Row { title: "Delete all history", info: "Removes every dictation and transcript from Talky. Files they came from stay.",
+            Row { title: "Delete all history", info: "Removes every dictation and transcript from Outloud. Files they came from stay.",
                 button { class: "bad", disabled: !app().has_entries(), onclick: move |_| app().ask_to_delete_history(), {t("Delete…")} }
             }
         }
@@ -275,7 +271,7 @@ pub fn Text() -> Element {
     ]);
     let submits = named(&[(Submit::Off, "Nothing"), (Submit::Enter, if MAC { "↩" } else { "Enter" }), (Submit::CommandEnter, if MAC { "⌘↩" } else { "Ctrl+Enter" })]);
     rsx! {
-        SettingsPage { title: "Text",
+        SettingsPage {
             Card { title: "Text",
                 ChoiceRow {
                     title: "Put the text in by", info: "Typing leaves the clipboard alone. Pasting is instant for long texts and puts the clipboard back afterwards.",
@@ -299,7 +295,7 @@ pub fn Talking() -> Element {
     let styles = named(&[(OverlayStyle::Live, "Live text"), (OverlayStyle::Waveform, "Only the waveform"), (OverlayStyle::Off, "Nothing")]);
     let places = named(&[(OverlayPosition::Bottom, "Bottom"), (OverlayPosition::Top, "Top")]);
     rsx! {
-        SettingsPage { title: "While you talk",
+        SettingsPage {
             Card { title: "On the screen",
                 ChoiceRow { title: "Overlay", info: "What floats on the screen while you talk.", options: styles, value: p.overlay, set: move |o| app().set(|p| p.overlay = o) }
                 ChoiceRow {
@@ -333,9 +329,10 @@ pub fn Shortcuts() -> Element {
     use_topic(Topic::View);
     let p = app().preferences();
     rsx! {
-        SettingsPage { title: "More shortcuts",
-            Card { title: "While you talk",
-                Row { title: "Cancel", info: "Throws the recording away. Works only while Talky listens, so the key stays free for other apps.",
+        SettingsPage {
+            Card { title: "Dictation",
+                ShortcutRow { purpose: Purpose::Dictate, info: "Types what you say into the app in front.", shortcut: p.dictate.clone(), standard: Shortcut::DICTATE, set: move |s| app().set(|p| p.dictate = s) }
+                Row { title: "Cancel", info: "Throws the recording away. Works only while Outloud listens, so the key stays free for other apps.",
                     ShortcutField { shortcut: p.cancel.clone(), standard: Shortcut::CANCEL, allows_plain: true, set: move |s| app().set(|p| p.cancel = s) }
                 }
             }
@@ -365,11 +362,11 @@ pub fn App() -> Element {
     let names: Vec<_> = languages.iter().map(|(_, name)| name.clone()).collect();
     let is_new = p.language != at_start;
     rsx! {
-        SettingsPage { title: "App",
+        SettingsPage {
             Card { title: "Looks",
                 Row {
                     title: "App language", info: "The language of menus and buttons, not of what you say.",
-                    note: if is_new { t("Takes effect when Talky opens again") } else { String::new() },
+                    note: if is_new { t("Takes effect when Outloud opens again") } else { String::new() },
                     if is_new { button { onclick: move |_| restart(), {t("Restart")} } }
                     Choice { title: "App language", names, chosen, set: move |i: usize| app().set(|p| p.language = languages[i].0) }
                 }
@@ -377,7 +374,7 @@ pub fn App() -> Element {
             }
             Card { title: "Start-up",
                 ToggleRow {
-                    title: "Open at login", info: "Starts Talky when you log in.", on: opens_at_login(),
+                    title: "Open at login", info: "Starts Outloud when you log in.", on: opens_at_login(),
                     set: move |on| {
                         if let Err(error) = sys::start_at_login(on) {
                             app().alert(tf("Couldn’t change the login item: %@", &[&error]));
@@ -388,7 +385,7 @@ pub fn App() -> Element {
                 }
                 ToggleRow { title: "Start hidden", info: if MAC { "Starts without a window, only in the menu bar." } else { "Starts without a window, only in the taskbar’s corner." }, on: p.starts_hidden, set: move |on| app().set(|p| p.starts_hidden = on) }
                 ToggleRow {
-                    title: if MAC { "Menu bar icon" } else { "Taskbar icon" }, info: "Without it, open Talky again to get its window back.",
+                    title: if MAC { "Menu bar icon" } else { "Taskbar icon" }, info: "Without it, open Outloud again to get its window back.",
                     on: p.shows_menu_bar_icon, set: move |on| app().set(|p| p.shows_menu_bar_icon = on),
                 }
             }
@@ -427,13 +424,13 @@ fn Version() -> Element {
         Status::Unknown => String::new(),
         Status::Checking => t("Looking…"),
         Status::Latest => t("This is the latest version"),
-        Status::Found(version) => tf("Talky %@ is out", &[version]),
+        Status::Found(version) => tf("Outloud %@ is out", &[version]),
         Status::Downloading(share) => tf("%@ downloaded", &[&words::percent(*share)]),
         Status::Failed => t("GitHub can’t be reached. Check the connection."),
     };
     let is_busy = matches!(status, Status::Checking | Status::Downloading(_));
     rsx! {
-        Row { title: "Version", info: "The version of Talky on this computer.", note,
+        Row { title: "Version", info: "The version of Outloud on this computer.", note,
             span { class: "path", {env!("CARGO_PKG_VERSION")} }
             if matches!(status, Status::Found(_)) {
                 button { class: "main", onclick: move |_| updates::ask(), {t("Update…")} }
@@ -491,7 +488,7 @@ pub fn Assistant() -> Element {
         });
     };
     rsx! {
-        SettingsPage { title: "Assistant and styles",
+        SettingsPage {
             Card { title: "Assistant",
                 ChoiceRow {
                     title: "Assistant", info: "Used for styles, editing by voice and some translations. Speech itself is always recognised on this computer.",

@@ -19,9 +19,9 @@ fn shim() {
     println!("cargo:rerun-if-changed=shim/Shim.swift");
     let out = std::env::var("OUT_DIR").expect("cargo sets it");
     let sdk = run("xcrun", &["--sdk", "macosx", "--show-sdk-path"]);
-    let library = format!("{out}/libtalkyshim.a");
+    let library = format!("{out}/liboutloudshim.a");
     run("xcrun", &[
-        "swiftc", "-emit-library", "-static", "-parse-as-library", "-O", "-swift-version", "6", "-module-name", "TalkyShim", "-sdk", &sdk,
+        "swiftc", "-emit-library", "-static", "-parse-as-library", "-O", "-swift-version", "6", "-module-name", "OutloudShim", "-sdk", &sdk,
         "-target", "arm64-apple-macos26.0", "-o", &library, "shim/Shim.swift",
     ]);
     let compiler = run("xcrun", &["--find", "swiftc"]);
@@ -29,17 +29,17 @@ fn shim() {
     println!("cargo:rustc-link-search=native={out}");
     println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
     println!("cargo:rustc-link-search=native={toolchain}/lib/swift/macosx");
-    println!("cargo:rustc-link-lib=static=talkyshim");
+    println!("cargo:rustc-link-lib=static=outloudshim");
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }
 
 fn resources() {
-    println!("cargo:rerun-if-changed=assets/Talky.ico");
+    println!("cargo:rerun-if-changed=assets/Outloud.ico");
     let mut resource = winresource::WindowsResource::new();
     resource
-        .set_icon_with_id("assets/Talky.ico", "1")
-        .set("ProductName", "Talky")
-        .set("FileDescription", "Talky")
+        .set_icon_with_id("assets/Outloud.ico", "1")
+        .set("ProductName", "Outloud")
+        .set("FileDescription", "Outloud")
         // Today's buttons and dialogs, not those of Windows 95.
         .set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">

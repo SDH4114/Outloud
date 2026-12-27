@@ -19,8 +19,8 @@ use std::{
     thread::sleep,
     time::{Duration, Instant},
 };
-use talky_core::{Entry, Kind, LiveText, SPEECH_RATE, Transcript, chunker, cleanup, foreign, inbox, instructions, snippets, vocabulary};
-use talky_engine::{Cancel, DecodeOptions, Error, language, writer::WavFile};
+use outloud_core::{Entry, Kind, LiveText, SPEECH_RATE, Transcript, chunker, cleanup, foreign, inbox, instructions, snippets, vocabulary};
+use outloud_engine::{Cancel, DecodeOptions, Error, language, writer::WavFile};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Purpose {
@@ -533,7 +533,7 @@ impl Session {
 
 fn cannot_type() -> String {
     app().ask_to_type();
-    t("Kept in History. Allow Accessibility so Talky can type")
+    t("Kept in History. Allow Accessibility so Outloud can type")
 }
 
 fn changes_language(old: &str, new: &str) -> bool {

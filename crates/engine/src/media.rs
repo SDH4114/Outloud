@@ -15,7 +15,7 @@ use symphonia::core::{
     io::MediaSourceStream,
     meta::MetadataOptions,
 };
-use talky_core::{SPEECH_RATE, SoundSource, resample::Resampler};
+use outloud_core::{SPEECH_RATE, SoundSource, resample::Resampler};
 
 /// What the file picker offers. Anything can be dropped: ffmpeg, if there is one, reads the rest.
 pub const EXTENSIONS: [&str; 16] =

@@ -20,7 +20,7 @@ use mlx_rs::{
 };
 use serde_json::Value;
 use std::{ops::Range, path::Path};
-use talky_core::{Segment, chunker, repetition::loop_cut};
+use outloud_core::{Segment, chunker, repetition::loop_cut};
 
 struct Sizes {
     mels: usize,

@@ -15,7 +15,7 @@ use crate::{
     words::{self, decimal, t, tf},
 };
 use dioxus::prelude::*;
-use talky_core::{SoundSource, sound_edit::clock};
+use outloud_core::{SoundSource, sound_edit::clock};
 
 fn in_seconds(seconds: f64, decimals: usize) -> String {
     clock((seconds * SoundSource::RATE as f64) as usize, decimals)

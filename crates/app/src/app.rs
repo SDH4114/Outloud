@@ -27,12 +27,12 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use talky_core::{
+use outloud_core::{
     Entry, History, Kind,
     language_use::{self, LanguageUse},
     names, press, subtitles, vocabulary,
 };
-use talky_engine::Speech;
+use outloud_engine::Speech;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -81,7 +81,7 @@ pub enum Place {
     Sound,
     Words,
     Models,
-    /// The settings most people need, and the pages behind them.
+    /// The settings: this is the first tab, and the next five are the others.
     Settings,
     Shortcuts,
     Talking,
@@ -156,6 +156,11 @@ pub fn app() -> &'static App {
 
 pub fn start() {
     let folder = trial::folder().unwrap_or_else(sys::data_folder);
+    // A trial must not touch what the user has.
+    if trial::name().is_none() && crate::earlier::bring_over(&folder.with_file_name("Talky"), &folder) {
+        // macOS may ask the user whether the new app may read it, which mustn't hold up the start.
+        go(crate::assistant::bring_key_over);
+    }
     let (mut preferences, is_known) = Preferences::load(&folder);
     words::choose(preferences.language);
     let file = folder.join("history.json");
@@ -390,7 +395,7 @@ impl App {
         let id = self.prefer(|p| p.model.clone());
         let Some(path) = self.models.path(&id) else { return false };
         let is_new = self.speech.loaded().as_deref() != Some(&path);
-        talky_engine::use_graphics(self.prefer(|p| p.uses_graphics));
+        outloud_engine::use_graphics(self.prefer(|p| p.uses_graphics));
         let start = Instant::now();
         match self.speech.load(&path) {
             Ok(()) => {
@@ -574,7 +579,7 @@ impl App {
         }
     }
     pub fn export_copy(&'static self, file: PathBuf) {
-        self.save_as(talky_engine::store::name(&file), move |path| copy_over(&file, path));
+        self.save_as(outloud_engine::store::name(&file), move |path| copy_over(&file, path));
     }
     fn save_as(&'static self, name: String, write: impl FnOnce(&Path) -> io::Result<()> + Send + 'static) {
         go(move || {

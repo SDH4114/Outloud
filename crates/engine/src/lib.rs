@@ -24,7 +24,7 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
     },
 };
-use talky_core::Segment;
+use outloud_core::Segment;
 
 #[derive(Clone, Debug)]
 pub struct DecodeOptions {

@@ -6,8 +6,8 @@ use crate::{
     trial,
 };
 use std::{thread::sleep, time::Duration};
-use talky_core::keystrokes;
-use talky_engine::Cancel;
+use outloud_core::keystrokes;
+use outloud_engine::Cancel;
 
 /// Delivers `text` the way the user prefers. Returns `false` when the system doesn't let us press keys.
 pub fn deliver(text: &str, preferences: &Preferences, cancel: &Cancel) -> bool {
@@ -15,7 +15,7 @@ pub fn deliver(text: &str, preferences: &Preferences, cancel: &Cancel) -> bool {
     if preferences.also_copies {
         sys::copy(&text, false);
     }
-    // In a trial, whatever is in front belongs to someone who isn't trying Talky out.
+    // In a trial, whatever is in front belongs to someone who isn't trying Outloud out.
     let is_done = match preferences.output {
         Output::HistoryOnly => return true,
         _ if trial::name().is_some() => false,

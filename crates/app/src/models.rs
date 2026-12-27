@@ -11,7 +11,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
-use talky_engine::{Cancel, Error, store, store::SpeechModel};
+use outloud_engine::{Cancel, Error, store, store::SpeechModel};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
@@ -41,7 +41,7 @@ pub struct Models(Mutex<Shelf>);
 pub fn describe(error: &Error) -> String {
     match error {
         Error::ModelIncomplete(name) => tf("“%@” isn’t complete. Download it again.", &[name]),
-        Error::UnsupportedModel(name) => tf("“%@” isn’t a speech model that Talky can run.", &[name]),
+        Error::UnsupportedModel(name) => tf("“%@” isn’t a speech model that Outloud can run.", &[name]),
         Error::MlxElsewhere(name) => tf("“%@” is an MLX model, which only runs on a Mac. Choose a GGUF one.", &[name]),
         Error::NotOnHub(name) => tf("There’s no “%@” on Hugging Face.", &[name]),
         Error::Offline => t("Hugging Face can’t be reached. Check the connection."),

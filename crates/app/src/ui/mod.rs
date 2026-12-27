@@ -64,7 +64,7 @@ fn data_folder() -> PathBuf {
 /// Opens the main window and runs the app until it ends.
 pub fn run() -> ! {
     let main = WindowBuilder::new()
-        .with_title("Talky")
+        .with_title("Outloud")
         // It's shown once there is something in it.
         .with_visible(false)
         .with_inner_size(LogicalSize::new(1120.0, 740.0))
@@ -486,9 +486,9 @@ fn Setup() -> Element {
     let id = app().prefer(|p| p.model.clone());
     let is_ready = app().models.path(&id).is_some() && app().look(|v| v.can_hear && v.can_type);
     let promise = if cfg!(target_os = "macos") {
-        "Talky types what you say in any app, and turns video and audio into text. Speech never leaves this Mac."
+        "Outloud types what you say in any app, and turns video and audio into text. Speech never leaves this Mac."
     } else {
-        "Talky types what you say in any app, and turns video and audio into text. Speech never leaves this computer."
+        "Outloud types what you say in any app, and turns video and audio into text. Speech never leaves this computer."
     };
     rsx! {
         Grip {}

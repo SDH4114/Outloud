@@ -9,7 +9,7 @@ use crate::{
     words::t,
 };
 use dioxus::prelude::*;
-use talky_core::snippets::Snippet;
+use outloud_core::snippets::Snippet;
 
 #[component]
 pub fn Words() -> Element {

@@ -6,7 +6,7 @@ use std::{
     io::{self, BufWriter, Seek, Write},
     path::Path,
 };
-use talky_core::{Mix, SoundSource};
+use outloud_core::{Mix, SoundSource};
 
 /// What an edited sound can be saved as.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,7 +39,7 @@ impl Format {
 pub fn write(mix: &Mix, path: &Path, format: Format, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Result<()> {
     let unsaved = || Error::NotSaved(store::name(path));
     let folder = path.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let work = tempfile::Builder::new().prefix(".talky-").tempdir_in(folder).map_err(|_| unsaved())?;
+    let work = tempfile::Builder::new().prefix(".outloud-").tempdir_in(folder).map_err(|_| unsaved())?;
     let mut file = work.path().join(format!("sound.{}", format.extension()));
     let channels = if mix.is_mono() { 1 } else { 2 };
     let mut at = 0;
@@ -162,7 +162,7 @@ impl WavFile {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use talky_core::SoundEdit;
+    use outloud_core::SoundEdit;
 
     #[test]
     fn what_is_saved_can_be_read_again() {

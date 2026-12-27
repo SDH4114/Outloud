@@ -3474,6 +3474,81 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "outloud"
+version = "0.8.0"
+dependencies = [
+ "block2",
+ "chrono",
+ "cpal",
+ "dioxus",
+ "global-hotkey",
+ "keyring",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "outloud-core",
+ "outloud-engine",
+ "parking_lot 0.13.0",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "trash",
+ "tray-icon",
+ "ureq",
+ "uuid",
+ "windows 0.61.3",
+ "winresource",
+]
+
+[[package]]
+name = "outloud-cli"
+version = "0.8.0"
+dependencies = [
+ "outloud-core",
+ "outloud-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "outloud-core"
+version = "0.8.0"
+dependencies = [
+ "any_ascii",
+ "chrono",
+ "memmap2",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-normalization",
+ "unicode-properties",
+ "unicode-segmentation",
+ "uuid",
+]
+
+[[package]]
+name = "outloud-engine"
+version = "0.8.0"
+dependencies = [
+ "libc",
+ "mlx-rs",
+ "outloud-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "symphonia",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokenizers",
+ "transcribe-cpp",
+ "ureq",
+ "whatlang",
+]
+
+[[package]]
 name = "pango"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5091,81 +5166,6 @@ dependencies = [
  "pkg-config",
  "toml 0.8.2",
  "version-compare",
-]
-
-[[package]]
-name = "talky"
-version = "0.7.0"
-dependencies = [
- "block2",
- "chrono",
- "cpal",
- "dioxus",
- "global-hotkey",
- "keyring",
- "libc",
- "objc2",
- "objc2-foundation",
- "parking_lot 0.13.0",
- "rfd",
- "serde",
- "serde_json",
- "talky-core",
- "talky-engine",
- "tempfile",
- "tokio",
- "trash",
- "tray-icon",
- "ureq",
- "uuid",
- "windows 0.61.3",
- "winresource",
-]
-
-[[package]]
-name = "talky-cli"
-version = "0.7.0"
-dependencies = [
- "serde",
- "serde_json",
- "talky-core",
- "talky-engine",
-]
-
-[[package]]
-name = "talky-core"
-version = "0.7.0"
-dependencies = [
- "any_ascii",
- "chrono",
- "memmap2",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "unicode-normalization",
- "unicode-properties",
- "unicode-segmentation",
- "uuid",
-]
-
-[[package]]
-name = "talky-engine"
-version = "0.7.0"
-dependencies = [
- "libc",
- "mlx-rs",
- "serde",
- "serde_json",
- "sha2",
- "symphonia",
- "talky-core",
- "tempfile",
- "thiserror 2.0.24",
- "tokenizers",
- "transcribe-cpp",
- "ureq",
- "whatlang",
 ]
 
 [[package]]

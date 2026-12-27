@@ -7,8 +7,8 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
-use talky_core::{history::write_atomically, instructions::AppStyle, language_use::Count, press::Mode, snippets::Snippet};
-use talky_engine::store;
+use outloud_core::{history::write_atomically, instructions::AppStyle, language_use::Count, press::Mode, snippets::Snippet};
+use outloud_engine::store;
 
 macro_rules! choice {
     ($name:ident { $first:ident $(, $other:ident)* }) => {
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn a_broken_file_is_kept_and_a_broken_item_costs_only_itself() {
-        let folder = std::env::temp_dir().join(format!("talky-prefs-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("outloud-prefs-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("preferences.json"), "{\"words\":[\"Ta").unwrap();
         assert_eq!(Preferences::load(&folder), (Preferences::default(), false));

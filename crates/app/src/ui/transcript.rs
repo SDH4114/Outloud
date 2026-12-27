@@ -9,7 +9,7 @@ use crate::{
     words::{self, count, t, tf},
 };
 use dioxus::prelude::*;
-use talky_core::{Entry, Kind, subtitles};
+use outloud_core::{Entry, Kind, subtitles};
 
 #[component]
 pub fn Transcript(entry: Entry) -> Element {

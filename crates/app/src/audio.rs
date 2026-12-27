@@ -20,8 +20,8 @@ use std::{
     thread,
     time::Duration,
 };
-use talky_core::{Mix, SPEECH_RATE, SoundSource, resample::Resampler, stretch::Stretcher};
-use talky_engine::{Cancel, media, writer::WavFile};
+use outloud_core::{Mix, SPEECH_RATE, SoundSource, resample::Resampler, stretch::Stretcher};
+use outloud_engine::{Cancel, media, writer::WavFile};
 
 pub const SILENCE: f32 = -75.0;
 
@@ -206,7 +206,7 @@ fn listen(microphone: Option<&str>, rate: usize, taken: Arc<Taken>) -> Result<St
 /// Plays a file as if it were being spoken, for trying dictation without a microphone.
 fn play_file(path: &Path, rate: usize, taken: &Taken, stopped: &mpsc::Receiver<()>) {
     let Ok(speech) = media::samples(path, &Cancel::default()) else { return };
-    let speech = talky_core::resample::resample(&speech, SPEECH_RATE, rate);
+    let speech = outloud_core::resample::resample(&speech, SPEECH_RATE, rate);
     for piece in speech.chunks(rate / 10) {
         if !matches!(stopped.recv_timeout(Duration::from_millis(100)), Err(mpsc::RecvTimeoutError::Timeout)) {
             return;

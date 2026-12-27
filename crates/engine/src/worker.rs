@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Condvar, Mutex, mpsc},
     thread,
 };
-use talky_core::{Transcript, chunker, chunker::Chunker};
+use outloud_core::{Transcript, chunker, chunker::Chunker};
 
 /// What goes first when both wait for the model.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,7 +54,7 @@ impl Default for Speech {
         let queue = Arc::new(Queue::default());
         let own = queue.clone();
         let thread = thread::Builder::new()
-            .name("talky-inference".into())
+            .name("outloud-inference".into())
             .stack_size(16 << 20)
             .spawn(move || run(&own))
             .expect("the system can start a thread");

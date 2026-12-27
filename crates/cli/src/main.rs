@@ -1,8 +1,8 @@
-//! talky-cli get <model>...
-//! talky-cli offers <repository>                 the models in a Hugging Face repository that run here
-//! talky-cli bench <refs.json> <model>... [--languages ru,en] [--short] [--timestamps] [--verbose] [--prompt text] [--familiar ru,en]
-//! talky-cli live <refs.json> <model> [same flags]     what is shown while someone talks
-//! talky-cli transcribe <file> <model> [same flags] [--batch n]
+//! outloud-cli get <model>...
+//! outloud-cli offers <repository>                 the models in a Hugging Face repository that run here
+//! outloud-cli bench <refs.json> <model>... [--languages ru,en] [--short] [--timestamps] [--verbose] [--prompt text] [--familiar ru,en]
+//! outloud-cli live <refs.json> <model> [same flags]     what is shown while someone talks
+//! outloud-cli transcribe <file> <model> [same flags] [--batch n]
 //!
 //! A model is an id as in the store, or the path of a file or folder.
 
@@ -16,8 +16,8 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use talky_core::{LiveText, foreign};
-use talky_engine::{Cancel, DecodeOptions, Speech, Urgency, media, store};
+use outloud_core::{LiveText, foreign};
+use outloud_engine::{Cancel, DecodeOptions, Speech, Urgency, media, store};
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
@@ -128,7 +128,7 @@ fn run() -> Outcome<()> {
             let language = transcript.language.as_deref().unwrap_or("?");
             println!("-- {language}, {} ms for {seconds} s, and {} ms to read the file", time.as_millis(), reading.as_millis());
         }
-        _ => return Err("usage: talky-cli get|offers|bench|live|transcribe …; see the top of crates/cli/src/main.rs".into()),
+        _ => return Err("usage: outloud-cli get|offers|bench|live|transcribe …; see the top of crates/cli/src/main.rs".into()),
     }
     Ok(())
 }

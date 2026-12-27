@@ -3,7 +3,7 @@
 pub enum Error {
     #[error("The model “{0}” is missing files.")]
     ModelIncomplete(String),
-    #[error("“{0}” isn’t a speech model Talky knows.")]
+    #[error("“{0}” isn’t a speech model Outloud knows.")]
     UnsupportedModel(String),
     #[error("“{0}” is an MLX model. Those run only on Macs with Apple silicon; look for its GGUF version.")]
     MlxElsewhere(String),
