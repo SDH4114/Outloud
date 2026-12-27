@@ -22,6 +22,7 @@ use talky_core::{
     instructions::{self, AppStyle},
     press::Mode,
 };
+use crate::updates::{self, Status};
 use talky_engine::{language, store};
 use uuid::Uuid;
 
@@ -355,7 +356,7 @@ pub fn App() -> Element {
     let p = app().preferences();
     let at_start = use_hook(|| crate::START_LANGUAGE.get().copied().unwrap_or_default());
     let mut opens_at_login = use_signal(sys::starts_at_login);
-    let languages = vec![(Language::System, t("System default")), (Language::En, "English".into()), (Language::Ru, "Русский".into())];
+    let languages: Vec<_> = [(Language::System, t("System default"))].into_iter().chain(words::INTERFACES.map(|(l, _, name)| (l, name.to_string()))).collect();
     let themes = named(&[(Theme::System, "System default"), (Theme::Light, "Light"), (Theme::Dark, "Dark")]);
     let times = named(&[
         (Some(1), "After a minute"), (Some(5), "After 5 minutes"), (Some(15), "After 15 minutes"), (Some(60), "After an hour"), (None, "Never"),
@@ -391,6 +392,13 @@ pub fn App() -> Element {
                     on: p.shows_menu_bar_icon, set: move |on| app().set(|p| p.shows_menu_bar_icon = on),
                 }
             }
+            Card { title: "Updates",
+                Version {}
+                ToggleRow {
+                    title: "Look for updates", info: "Asks GitHub a few times a day whether there is a newer version. Nothing about you is sent.",
+                    on: p.looks_for_updates, set: move |on| app().set(|p| p.looks_for_updates = on),
+                }
+            }
             Card { title: "Storage",
                 ChoiceRow {
                     title: "Unload the model", info: "Gives its memory back when you don’t dictate. Loading it again takes about half a second.",
@@ -403,9 +411,34 @@ pub fn App() -> Element {
                         set: move |on| app().set(|p| p.uses_graphics = on),
                     }
                 }
-                Row { title: "Version", info: "The version of Talky on this computer.", span { class: "path", {env!("CARGO_PKG_VERSION")} } }
                 Place_ { title: "Data", info: "Your settings, your history and your recordings.", folder: app().folder.clone() }
                 Place_ { title: "Downloaded models", info: "The cache shared by all Hugging Face tools.", folder: store::folder() }
+            }
+        }
+    }
+}
+
+/// The version, and whether there is a newer one.
+#[component]
+fn Version() -> Element {
+    use_topic(Topic::View);
+    let status = updates::status();
+    let note = match &status {
+        Status::Unknown => String::new(),
+        Status::Checking => t("Looking…"),
+        Status::Latest => t("This is the latest version"),
+        Status::Found(version) => tf("Talky %@ is out", &[version]),
+        Status::Downloading(share) => tf("%@ downloaded", &[&words::percent(*share)]),
+        Status::Failed => t("GitHub can’t be reached. Check the connection."),
+    };
+    let is_busy = matches!(status, Status::Checking | Status::Downloading(_));
+    rsx! {
+        Row { title: "Version", info: "The version of Talky on this computer.", note,
+            span { class: "path", {env!("CARGO_PKG_VERSION")} }
+            if matches!(status, Status::Found(_)) {
+                button { class: "main", onclick: move |_| updates::ask(), {t("Update…")} }
+            } else {
+                button { disabled: is_busy, onclick: move |_| updates::check_now(), {t("Check now")} }
             }
         }
     }

@@ -151,11 +151,12 @@ mod driver {
             "key" => argument.split(' ').for_each(press),
             "select" => {
                 if let [from, to] = numbers[..] {
-                    app.desk.select_between((from * RATE) as usize, (to * RATE) as usize);
+                    app.desk.select_between((from * RATE) as usize, (to * RATE) as usize, None);
                 }
             }
             "seek" => app.desk.seek((numbers.first().copied().unwrap_or(0.0) * RATE) as usize),
-            "add" => app.desk.add(argument.into(), true),
+            "add" => app.desk.add(argument.into(), crate::desk::Spot::End),
+            "layer" => app.desk.add(argument.into(), crate::desk::Spot::NewTrack),
             "export" => {
                 let path = std::path::PathBuf::from(argument);
                 let ending = path.extension().unwrap_or_default().to_string_lossy().into_owned();
@@ -178,7 +179,7 @@ mod driver {
             "text" => println!("text {:?}", first().map(|e| e.text())),
             "times" => println!("{}", first().map(|e| subtitles::render(&e.transcript, subtitles::Format::Timestamped)).unwrap_or_default()),
             "state" => println!(
-                "window {:?} model {} {:?} loaded {:?} phase {:?} entries {} jobs {:?} spoken {:?} questions {:?} place {:?} russian {}",
+                "window {:?} model {} {:?} loaded {:?} phase {:?} entries {} jobs {:?} spoken {:?} questions {:?} place {:?} interface {}",
                 shell::main_window().map(|w| w.is_visible()),
                 app.prefer(|p| p.model.clone()),
                 app.models.state(&app.prefer(|p| p.model.clone())),
@@ -189,7 +190,7 @@ mod driver {
                 app.spoken().iter().map(|l| l.code.clone()).collect::<Vec<_>>(),
                 app.look(|v| v.questions.iter().map(|q| format!("{}: {}", q.title, q.text)).collect::<Vec<_>>()),
                 app.look(|v| v.place),
-                words::is_russian(),
+                words::code(),
             ),
             "live" => println!("live {:?}", app.dictation.shown().text),
             "sound-state" => app.desk.look(|s| {
@@ -197,9 +198,9 @@ mod driver {
                     "sound {:?} {:?} length {:.2} head {:.2} selection {:?} playing {} speed {} notice {:?} recordings {:?} visible {:.2} help {}",
                     s.phase,
                     s.name,
-                    s.edit.seconds(),
+                    s.count() as f64 / RATE,
                     s.head() as f64 / RATE,
-                    s.selection.clone().map(|r| (r.start as f64 / RATE, r.end as f64 / RATE)),
+                    s.now.selection.clone().map(|r| (r.start as f64 / RATE, r.end as f64 / RATE)),
                     s.is_playing(),
                     s.speed,
                     s.notice,
@@ -207,6 +208,15 @@ mod driver {
                     s.visible.len() as f64 / RATE,
                     s.shows_help,
                 );
+                for track in &s.now.mix.tracks {
+                    let clips = track.clips().iter().map(|c| {
+                        let [at, end, rise, fall] = [c.at, c.end(), c.fade_in, c.fade_out].map(|f| f as f64 / RATE);
+                        let mark = if s.now.chosen.contains(&c.id) { "*" } else { "" };
+                        format!("{mark}{at:.2}-{end:.2} fades {rise:.2} {fall:.2} x{:.2}", c.gain)
+                    });
+                    let focus = if track.id == s.now.focus { ">" } else { " " };
+                    println!("{focus} track x{:.2} pan {:.2} mute {} solo {}: {:?}", track.gain, track.pan, track.is_muted, track.is_solo, clips.collect::<Vec<_>>());
+                }
             }),
             "shot" => {
                 let folder = Path::new(argument);

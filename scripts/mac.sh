@@ -22,12 +22,21 @@ ln -s ../Resources/mlx.metallib "$app/Contents/MacOS/mlx.metallib"
 sed "s/@VERSION@/$version/g" crates/app/assets/Info.plist > "$app/Contents/Info.plist"
 cp crates/app/assets/Talky.icns "$app/Contents/Resources/"
 # So that the system's own panels speak the user's language.
-mkdir "$app/Contents/Resources/"{en,ru}.lproj
-cp crates/app/assets/ru.InfoPlist.strings "$app/Contents/Resources/ru.lproj/InfoPlist.strings"
+mkdir "$app/Contents/Resources/en.lproj"
+for strings in crates/app/assets/mac/*.strings; do
+    language="$(basename "$strings" .strings)"
+    case "$language" in zh) language=zh-Hans ;; pt) language=pt-BR ;; esac
+    mkdir "$app/Contents/Resources/$language.lproj"
+    cp "$strings" "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+done
 
 requirement=()
 [[ -n "${TALKY_IDENTITY:-}" ]] || requirement=(-r='designated => identifier "com.amikolabs.talky"')
 codesign --force --options runtime ${requirement[@]+"${requirement[@]}"} --entitlements crates/app/assets/Talky.entitlements \
     --sign "${TALKY_IDENTITY:--}" "$app"
 codesign --verify --strict "$app"
+# What the app downloads to update itself, from the release on GitHub.
+zip="dist/Talky-$version-mac.zip"
+rm -f "$zip"
+[[ "${1:-}" == trial ]] || ditto -c -k --keepParent "$app" "$zip"
 echo "$app $version ($(du -sh "$app" | cut -f1 | tr -d ' '))"

@@ -7,7 +7,7 @@ use crate::{
     models::describe,
     prefs::{OverlayStyle, Preferences},
     shell, sys, typist,
-    words::{t, tf},
+    words::{stamp, t, tf},
 };
 use parking_lot::Mutex;
 use std::{
@@ -20,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 use talky_core::{Entry, Kind, LiveText, SPEECH_RATE, Transcript, chunker, cleanup, foreign, inbox, instructions, snippets, vocabulary};
-use talky_engine::{Cancel, DecodeOptions, Error, language};
+use talky_engine::{Cancel, DecodeOptions, Error, language, writer::WavFile};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Purpose {
@@ -296,6 +296,10 @@ impl Session {
             self.preview(recorder);
             // Until the key is let go: the preview ends early when there is no model, or it failed.
             while !self.is_over() {
+                if recorder.is_broken() {
+                    // The microphone is gone. What it heard until then is worth having.
+                    self.signals.finish.store(true, Relaxed);
+                }
                 sleep(Duration::from_millis(5));
             }
         });
@@ -347,7 +351,7 @@ impl Session {
         }
         let quick = DecodeOptions { short_window: true, ..self.options.clone() };
         let mut seen = 0;
-        while !self.is_over() {
+        while !self.is_over() && !recorder.is_broken() {
             let count = recorder.count();
             if count - seen <= 4_800 {
                 self.pause(Duration::from_millis(40));
@@ -409,16 +413,21 @@ impl Session {
     /// Returns what went wrong without costing any words.
     fn deliver(&mut self, recorder: &Recorder) -> Result<Option<String>, Problem> {
         let released = Instant::now();
-        if !app().load_engine() {
-            return Err(Error::NotLoaded.into());
-        }
         let duration = recorder.count() as f64 / SPEECH_RATE as f64;
+        if !app().load_engine() {
+            return Err(self.rescue(recorder, Error::NotLoaded, duration));
+        }
         let rest = recorder.from(self.done_samples);
         let left = rest.len() as f64 / SPEECH_RATE as f64;
         if rest.len() > 3_200 {
-            let last = app().speech.hear(rest.into(), &self.options, &self.signals.all)?;
-            let last = self.keeping_words(last);
-            self.done.push(last);
+            match app().speech.hear(rest.into(), &self.options, &self.signals.all) {
+                Ok(last) => {
+                    let last = self.keeping_words(last);
+                    self.done.push(last);
+                }
+                Err(Error::Cancelled) => return Err(Problem(None)),
+                Err(error) => return Err(self.rescue(recorder, error, duration)),
+            }
         }
         self.check()?;
         sys::log(&format!("Text ready {:?} after {duration:.0} s of speech, {left:.0} s of it left to decode", released.elapsed()));
@@ -431,7 +440,9 @@ impl Session {
         }
         let mut text = cleanup::remove_invented_ending(&text).to_string();
         if self.preferences.removes_hesitations {
-            text = cleanup::remove_hesitations(&text);
+            let guess = || language::guess::<&str>(&text, &[]).filter(|(_, share)| *share > 0.6).map(|(code, _)| code.to_string());
+            let spoken = heard.language.clone().or_else(guess);
+            text = cleanup::remove_hesitations(&text, spoken.as_deref());
         }
         text = snippets::expand(&text, &self.preferences.snippets);
         match self.purpose {
@@ -439,6 +450,26 @@ impl Session {
             Purpose::Inbox => self.file(text, heard, duration),
             Purpose::Edit => self.edit(&text, heard, duration),
         }
+    }
+
+    /// The model failed: nobody should have to say it all again. What was read already goes to the history, and the sound
+    /// to the other recordings, where it can be read once the model works.
+    fn rescue(&mut self, recorder: &Recorder, error: Error, duration: f64) -> Problem {
+        let language = main_language(&self.done);
+        let heard = Transcript { segments: self.done.drain(..).flat_map(|p| p.segments).collect(), language };
+        let text = heard.text();
+        if !text.is_empty() {
+            self.record(Kind::Dictation, heard, &text, self.front.name.clone(), duration);
+        }
+        let folder = app().folder.join("Recordings");
+        let path = folder.join(format!("{} {}.wav", t("Dictation"), stamp()));
+        let saved = std::fs::create_dir_all(&folder).and_then(|()| {
+            let mut file = WavFile::create(&path, SPEECH_RATE, 1, 16)?;
+            file.write(&recorder.from(0))?;
+            file.finish()
+        });
+        let why = describe(&error);
+        Problem(Some(if saved.is_ok() { tf("%@ What you said is kept on the Sound page.", &[&why]) } else { why }))
     }
 
     fn type_out(&self, mut text: String, heard: Transcript, duration: f64) -> Result<Option<String>, Problem> {
@@ -478,8 +509,15 @@ impl Session {
     }
 
     fn edit(&self, request: &str, heard: Transcript, duration: f64) -> Result<Option<String>, Problem> {
-        let selection = self.front.selection.clone().filter(|s| !s.is_empty()).unwrap_or_else(typist::copy_selection);
-        let text = assistant::answer(&instructions::edit(&selection, request), &self.preferences)?;
+        let selection = self.front.selection.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| typist::copy_selection(self.front.id.as_deref()));
+        let text = match assistant::answer(&instructions::edit(&selection, request), &self.preferences) {
+            Ok(text) => text,
+            Err(error) => {
+                // At least the request isn't lost.
+                self.record(Kind::Edit, heard, request, self.front.name.clone(), duration);
+                return Err(error.into());
+            }
+        };
         self.check()?;
         self.record(Kind::Edit, heard, &text, self.front.name.clone(), duration);
         Ok(if typist::deliver(&text, &self.preferences, &self.signals.all) { None } else { Some(cannot_type()) })

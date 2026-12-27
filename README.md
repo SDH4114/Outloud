@@ -13,7 +13,7 @@ Dictation and transcription for macOS and Windows that runs entirely on your com
 - **Dictation in any app.** The words show up on screen while you talk; the final text is typed when you let go. Words borrowed from another language keep their own spelling.
 - **Any language Whisper knows**, told from the speech itself, also when you switch between sentences.
 - **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times, export to TXT, SRT and VTT, and lead back to the original file.
-- **Sound editor.** Open any video or audio file just to listen, or record the microphone without turning it into text. Record over a piece that went wrong, or add to it: by voice or from a file, anywhere or at the end. Cut, paste, fade, even out the volume, shorten long pauses, all with the keyboard if you like. The original file never changes; export to M4A, WAV, FLAC or (with ffmpeg) MP3.
+- **Sound editor.** Open any video or audio file just to listen, or record the microphone without turning it into text. Put as many sounds as you like on their own tracks: split clips, drag them along or to another track, trim and fade them by their edges, set each track's volume and side, mute it or hear it alone, and record on a new track while the others play. Record over a piece that went wrong, or add to it: by voice or from a file, anywhere or at the end. Cut, paste, fade, even out the volume, shorten long pauses, all with the keyboard if you like. The original file never changes; export to M4A, WAV, FLAC or (with ffmpeg) MP3.
 - **Translation.** Speak one language, get another typed. On a Mac it's done by Apple's translator; other languages, and Windows, need an assistant.
 - **Models**: Whisper, NVIDIA's Parakeet, GigaAM, Cohere Transcribe and Qwen3-ASR, with their accuracy and speed compared, or bring your own: a file, a folder, or a Hugging Face repository.
 - **Voice inbox.** A second shortcut adds a thought to today's note in a folder of your choice, such as an Obsidian vault.
@@ -22,6 +22,7 @@ Dictation and transcription for macOS and Windows that runs entirely on your com
 - **Snippets**: say "my address", get the address.
 - **Styles**: a different way of writing in each app.
 - **Out of the way**: close the window (⌘W) and Talky stays in the menu bar only; ⌘Q quits.
+- **Updates**: Talky looks for a newer version on GitHub, and asks before installing it. This can be turned off in Settings › App.
 - **History**, searchable and only on this Mac: the last 10 dictations and 10 files, or as many as you like. Each can be named, exported, copied or deleted by itself.
 
 Editing by voice, styles and some translations need a language model: Apple's on-device one on a Mac, or any server with an OpenAI-style API. They are off until you choose one. Speech recognition never leaves the computer.
@@ -47,7 +48,7 @@ The Windows version is built on a Mac too:
 ```sh
 brew install mingw-w64 cmake shaderc vulkan-headers spirv-headers rustup
 rustup toolchain install stable && rustup target add x86_64-pc-windows-gnu
-scripts/windows.sh                  # builds dist/Talky-0.6.0-windows.zip
+scripts/windows.sh                  # builds dist/Talky-0.7.0-windows.zip
 ```
 
 Unpack the zip anywhere and start `Talky.exe`. It isn't signed, so Windows will warn about an unknown publisher.
@@ -68,15 +69,19 @@ Without a signing certificate the app is signed ad hoc, and macOS may ask for bo
 | Edit selected text | ⌃⌥Space |
 | Cancel | Escape |
 
-In the sound editor: Space plays, dragging selects, ⌫ deletes, T keeps only the selection, P shortens pauses, N evens out the volume, R records over the selection or at the playhead, ⇧R at the end, A adds a file, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings can be renamed, and are kept in `~/Library/Application Support/Talky/Recordings`, on Windows in `%LOCALAPPDATA%\Talky\Recordings`.
+In the sound editor: drag a clip by its name to move it, or below the name to select time. Space plays, S splits, ⌫ deletes and closes the gap, ⇧⌫ leaves it, ⌘T adds a track, ⌥R records on a new one, T keeps only the selection, P shortens pauses, N evens out the volume, R records over the selection or at the playhead, ⇧R at the end, A adds a file, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings can be renamed, and are kept in `~/Library/Application Support/Talky/Recordings`, on Windows in `%LOCALAPPDATA%\Talky\Recordings`.
 
-Everything else is under Settings: the shortcut, languages and history first, the rest one step further. The interface is in English or Russian.
+Everything else is under Settings: the shortcut, languages and history first, the rest one step further. The interface speaks Azerbaijani, Chinese (simplified), English, French, German, Japanese, Portuguese (Brazil), Russian, Spanish and Turkish.
 
 Languages downloaded for translation are macOS's own files, shared by all apps. Settings › Languages lists them with their size, shows them in the Finder and opens System Settings, where they can be removed.
 
 Your own model can be a `.gguf` or whisper.cpp `.bin` file with a speech model, and on a Mac also a folder with a multilingual Whisper or a Parakeet TDT for MLX (`.safetensors`).
 
 Whisper Turbo knows the most languages. Parakeet is several times faster, for 25 European languages. GigaAM Multilingual is fast too and was the most accurate in Azerbaijani by far, for 21 languages. The [measurements](docs/benchmarks.md) say more.
+
+## Publish a version
+
+Talky looks at the latest release of the GitHub repository named in `crates/app/src/updates.rs`. Raise `version` in `Cargo.toml`, run `scripts/mac.sh` and `scripts/windows.sh`, and attach `dist/Talky-<version>-mac.zip` and `dist/Talky-<version>-windows.zip` to a release tagged `v<version>`. The repository has to be public.
 
 ## Development
 

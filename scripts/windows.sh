@@ -10,9 +10,9 @@ brew="$(brew --prefix)"
 
 # ggml, on its own: it leaves out the "lib" that Rust looks for on this target, and needs Vulkan's part of the system.
 ggml="$CARGO_TARGET_DIR/ggml"
-if [[ ! -f "$ggml/ready" ]]; then
-    source="$(cargo metadata --format-version 1 --filter-platform "$target" |
+source="$(cargo metadata --format-version 1 --filter-platform "$target" |
         python3 -c 'import json, os, sys; print(*[os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"] == "transcribe-cpp-sys"])')"
+if [[ "$(cat "$ggml/ready" 2>/dev/null)" != "$(basename "$source")" ]]; then
     # What is built already is kept: Vulkan's shaders take minutes.
     rm -rf "$ggml/lib"
     mkdir -p "$ggml"
@@ -37,7 +37,7 @@ if [[ ! -f "$ggml/ready" ]]; then
     # What it wants from vulkan-1.dll, loaded only when first used: a computer without the DLL can still run the app.
     { echo 'LIBRARY vulkan-1.dll'; echo EXPORTS; "$tool-nm" -u "$ggml/lib/libggml-vulkan.a" | sed -nE 's/^ +U (vk[A-Z][A-Za-z0-9]*)$/\1/p' | sort -u; } > "$ggml/vulkan.def"
     "$tool-dlltool" -d "$ggml/vulkan.def" -y "$ggml/lib/libvulkan-1.a"
-    touch "$ggml/ready"
+    basename "$source" > "$ggml/ready"
 fi
 export TRANSCRIBE_DIR="$ggml"
 

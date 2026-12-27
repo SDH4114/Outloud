@@ -16,7 +16,8 @@ use crate::{
     shell,
     shortcut::Modifiers,
     trial,
-    words::{size, t, tf},
+    updates::{self, Status},
+    words::{self, size, t, tf},
 };
 use dioxus::{
     html::HasFileData,
@@ -33,10 +34,13 @@ use std::{path::PathBuf, rc::Rc};
 /// Draws the component again whenever `topic` changes.
 pub fn use_topic(topic: Topic) {
     let mut version = use_signal(|| 0u64);
-    use_future(move || async move {
+    use_future(move || {
+        // From before the first drawing on: a change between that and the first wait would never show.
         let mut changes = app::watch(topic);
-        while changes.changed().await.is_ok() {
-            version += 1;
+        async move {
+            while changes.changed().await.is_ok() {
+                version += 1;
+            }
         }
     });
     // Reading it is what ties the component to it.
@@ -48,7 +52,9 @@ const SCRIPT: &str = include_str!("../../assets/page.js");
 
 fn head(kind: &str) -> String {
     let system = if cfg!(target_os = "macos") { "mac" } else { "windows" };
-    format!("<style>{STYLE}</style><script>document.documentElement.className='{kind} {system}';{SCRIPT}</script>")
+    // Turkish capitals, Chinese or Japanese shapes of the same characters.
+    let language = words::code();
+    format!("<style>{STYLE}</style><script>const page=document.documentElement;page.className='{kind} {system}';page.lang='{language}';{SCRIPT}</script>")
 }
 
 fn data_folder() -> PathBuf {
@@ -61,7 +67,7 @@ pub fn run() -> ! {
         .with_title("Talky")
         // It's shown once there is something in it.
         .with_visible(false)
-        .with_inner_size(LogicalSize::new(1020.0, 720.0))
+        .with_inner_size(LogicalSize::new(1120.0, 740.0))
         .with_min_inner_size(LogicalSize::new(760.0, 500.0));
     #[cfg(target_os = "macos")]
     let main = {
@@ -242,7 +248,23 @@ fn Sidebar() -> Element {
                     {t(name)}
                 }
             }
+            NewVersion {}
         }
+    }
+}
+
+/// At the foot of the sidebar, for a version that was put off.
+#[component]
+fn NewVersion() -> Element {
+    use_topic(Topic::View);
+    match updates::status() {
+        Status::Found(version) => rsx! {
+            button { class: "new", onclick: move |_| updates::ask(), Icon { name: "circle-arrow-down" } {tf("Update to %@", &[&version])} }
+        },
+        Status::Downloading(share) => rsx! {
+            div { class: "new", span { class: "ring", style: "--share:{share}" } {t("Updating…")} }
+        },
+        _ => rsx! {},
     }
 }
 
@@ -285,7 +307,7 @@ fn drop_files(paths: Vec<PathBuf>) {
         return;
     }
     if is_sound() {
-        return app().desk.open(files[0].clone(), true);
+        return app().desk.take_in(files);
     }
     app().files.add(files, false);
     if app().look(|v| v.place != Place::All || v.open.is_some()) {
@@ -297,7 +319,11 @@ fn drop_files(paths: Vec<PathBuf>) {
 fn DropHint() -> Element {
     use_topic(Topic::View);
     let (title, hint) = if is_sound() {
-        ("Drop to listen and edit", "One video or audio file")
+        if app().desk.look(|s| s.phase == crate::desk::Phase::Ready) {
+            ("Drop to add layers", "Each video or audio file gets a track of its own, at the playhead")
+        } else {
+            ("Drop to listen and edit", "Several files become several tracks")
+        }
     } else {
         ("Drop to get the text", "Video or audio, as many files as you like")
     };

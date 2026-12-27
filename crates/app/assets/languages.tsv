@@ -1,101 +1,102 @@
-af	Afrikaans	Африкаанс
-am	Amharic	Амхарский
-ar	Arabic	Арабский
-as	Assamese	Ассамский
-az	Azerbaijani	Азербайджанский
-ba	Bashkir	Башкирский
-be	Belarusian	Белорусский
-bg	Bulgarian	Болгарский
-bn	Bangla	Бенгальский
-bo	Tibetan	Тибетский
-br	Breton	Бретонский
-bs	Bosnian	Боснийский
-ca	Catalan	Каталанский
-cs	Czech	Чешский
-cy	Welsh	Валлийский
-da	Danish	Датский
-de	German	Немецкий
-el	Greek	Греческий
-en	English	Английский
-es	Spanish	Испанский
-et	Estonian	Эстонский
-eu	Basque	Баскский
-fa	Persian	Персидский
-fi	Finnish	Финский
-fo	Faroese	Фарерский
-fr	French	Французский
-gl	Galician	Галисийский
-gu	Gujarati	Гуджарати
-ha	Hausa	Хауса
-haw	Hawaiian	Гавайский
-he	Hebrew	Иврит
-hi	Hindi	Хинди
-hr	Croatian	Хорватский
-ht	Haitian Creole	Гаитянский
-hu	Hungarian	Венгерский
-hy	Armenian	Армянский
-id	Indonesian	Индонезийский
-is	Icelandic	Исландский
-it	Italian	Итальянский
-ja	Japanese	Японский
-jw	Javanese	Яванский
-ka	Georgian	Грузинский
-kk	Kazakh	Казахский
-km	Khmer	Кхмерский
-kn	Kannada	Каннада
-ko	Korean	Корейский
-la	Latin	Латинский
-lb	Luxembourgish	Люксембургский
-ln	Lingala	Лингала
-lo	Lao	Лаосский
-lt	Lithuanian	Литовский
-lv	Latvian	Латышский
-mg	Malagasy	Малагасийский
-mi	Māori	Маори
-mk	Macedonian	Македонский
-ml	Malayalam	Малаялам
-mn	Mongolian	Монгольский
-mr	Marathi	Маратхи
-ms	Malay	Малайский
-mt	Maltese	Мальтийский
-my	Burmese	Бирманский
-nb	Norwegian Bokmål	Норвежский Букмол
-ne	Nepali	Непальский
-nl	Dutch	Нидерландский
-nn	Norwegian Nynorsk	Нюнорск
-no	Norwegian	Норвежский
-oc	Occitan	Окситанский
-pa	Punjabi	Панджаби
-pl	Polish	Польский
-ps	Pashto	Пушту
-pt	Portuguese	Португальский
-ro	Romanian	Румынский
-ru	Russian	Русский
-sa	Sanskrit	Санскрит
-sd	Sindhi	Синдхи
-si	Sinhala	Сингальский
-sk	Slovak	Словацкий
-sl	Slovenian	Словенский
-sn	Shona	Шона
-so	Somali	Сомали
-sq	Albanian	Албанский
-sr	Serbian	Сербский
-su	Sundanese	Сунданский
-sv	Swedish	Шведский
-sw	Swahili	Суахили
-ta	Tamil	Тамильский
-te	Telugu	Телугу
-tg	Tajik	Таджикский
-th	Thai	Тайский
-tk	Turkmen	Туркменский
-tl	Tagalog	Тагалог
-tr	Turkish	Турецкий
-tt	Tatar	Татарский
-uk	Ukrainian	Украинский
-ur	Urdu	Урду
-uz	Uzbek	Узбекский
-vi	Vietnamese	Вьетнамский
-yi	Yiddish	Идиш
-yo	Yoruba	Йоруба
-yue	Cantonese	Кантонский
-zh	Chinese	Китайский
+code	en	ru	az	de	es	fr	ja	pt	tr	zh
+af	Afrikaans	Африкаанс	Afrikaans	Afrikaans	Afrikáans	Afrikaans	アフリカーンス語	Africâner	Afrikaanca	南非荷兰语
+am	Amharic	Амхарский	Amhar	Amharisch	Amárico	Amharique	アムハラ語	Amárico	Amharca	阿姆哈拉语
+ar	Arabic	Арабский	Ərəb	Arabisch	Árabe	Arabe	アラビア語	Árabe	Arapça	阿拉伯语
+as	Assamese	Ассамский	Assam	Assamesisch	Asamés	Assamais	アッサム語	Assamês	Assamca	阿萨姆语
+az	Azerbaijani	Азербайджанский	Azərbaycan	Aserbaidschanisch	Azerbaiyano	Azerbaïdjanais	アゼルバイジャン語	Azerbaijano	Azerbaycan dili	阿塞拜疆语
+ba	Bashkir	Башкирский	Başqırd	Baschkirisch	Baskir	Bachkir	バシキール語	Bashkir	Başkırtça	巴什基尔语
+be	Belarusian	Белорусский	Belarus	Belarussisch	Bielorruso	Biélorusse	ベラルーシ語	Bielorrusso	Belarusça	白俄罗斯语
+bg	Bulgarian	Болгарский	Bolqar	Bulgarisch	Búlgaro	Bulgare	ブルガリア語	Búlgaro	Bulgarca	保加利亚语
+bn	Bangla	Бенгальский	Benqal	Bengalisch	Bengalí	Bengali	ベンガル語	Bengali	Bengalce	孟加拉语
+bo	Tibetan	Тибетский	Tibet	Tibetisch	Tibetano	Tibétain	チベット語	Tibetano	Tibetçe	藏语
+br	Breton	Бретонский	Breton	Bretonisch	Bretón	Breton	ブルトン語	Bretão	Bretonca	布列塔尼语
+bs	Bosnian	Боснийский	Bosniya	Bosnisch	Bosnio	Bosniaque	ボスニア語	Bósnio	Boşnakça	波斯尼亚语
+ca	Catalan	Каталанский	Katalan	Katalanisch	Catalán	Catalan	カタロニア語	Catalão	Katalanca	加泰罗尼亚语
+cs	Czech	Чешский	Çex	Tschechisch	Checo	Tchèque	チェコ語	Tcheco	Çekçe	捷克语
+cy	Welsh	Валлийский	Uels	Walisisch	Galés	Gallois	ウェールズ語	Galês	Galce	威尔士语
+da	Danish	Датский	Danimarka	Dänisch	Danés	Danois	デンマーク語	Dinamarquês	Danca	丹麦语
+de	German	Немецкий	Alman	Deutsch	Alemán	Allemand	ドイツ語	Alemão	Almanca	德语
+el	Greek	Греческий	Yunan	Griechisch	Griego	Grec	ギリシャ語	Grego	Yunanca	希腊语
+en	English	Английский	İngilis	Englisch	Inglés	Anglais	英語	Inglês	İngilizce	英语
+es	Spanish	Испанский	İspan	Spanisch	Español	Espagnol	スペイン語	Espanhol	İspanyolca	西班牙语
+et	Estonian	Эстонский	Eston	Estnisch	Estonio	Estonien	エストニア語	Estoniano	Estonca	爱沙尼亚语
+eu	Basque	Баскский	Bask	Baskisch	Euskera	Basque	バスク語	Basco	Baskça	巴斯克语
+fa	Persian	Персидский	Fars	Persisch	Persa	Persan	ペルシア語	Persa	Farsça	波斯语
+fi	Finnish	Финский	Fin	Finnisch	Finés	Finnois	フィンランド語	Finlandês	Fince	芬兰语
+fo	Faroese	Фарерский	Farer	Färöisch	Feroés	Féroïen	フェロー語	Feroês	Faroe dili	法罗语
+fr	French	Французский	Fransız	Französisch	Francés	Français	フランス語	Francês	Fransızca	法语
+gl	Galician	Галисийский	Qalisiya	Galicisch	Gallego	Galicien	ガリシア語	Galego	Galiçyaca	加利西亚语
+gu	Gujarati	Гуджарати	Qucarat	Gujarati	Guyaratí	Goudjarati	グジャラート語	Guzerate	Güceratça	古吉拉特语
+ha	Hausa	Хауса	Hausa	Haussa	Hausa	Haoussa	ハウサ語	Hauçá	Hausa dili	豪萨语
+haw	Hawaiian	Гавайский	Havay	Hawaiisch	Hawaiano	Hawaïen	ハワイ語	Havaiano	Hawaii dili	夏威夷语
+he	Hebrew	Иврит	İvrit	Hebräisch	Hebreo	Hébreu	ヘブライ語	Hebraico	İbranice	希伯来语
+hi	Hindi	Хинди	Hind	Hindi	Hindi	Hindi	ヒンディー語	Hindi	Hintçe	印地语
+hr	Croatian	Хорватский	Xorvat	Kroatisch	Croata	Croate	クロアチア語	Croata	Hırvatça	克罗地亚语
+ht	Haitian Creole	Гаитянский	Haiti kreol	Haiti-Kreolisch	Criollo haitiano	Créole haïtien	ハイチ・クレオール語	Haitiano	Haiti Kreyolu	海地克里奥尔语
+hu	Hungarian	Венгерский	Macar	Ungarisch	Húngaro	Hongrois	ハンガリー語	Húngaro	Macarca	匈牙利语
+hy	Armenian	Армянский	Erməni	Armenisch	Armenio	Arménien	アルメニア語	Armênio	Ermenice	亚美尼亚语
+id	Indonesian	Индонезийский	İndoneziya	Indonesisch	Indonesio	Indonésien	インドネシア語	Indonésio	Endonezce	印度尼西亚语
+is	Icelandic	Исландский	İsland	Isländisch	Islandés	Islandais	アイスランド語	Islandês	İzlandaca	冰岛语
+it	Italian	Итальянский	İtalyan	Italienisch	Italiano	Italien	イタリア語	Italiano	İtalyanca	意大利语
+ja	Japanese	Японский	Yapon	Japanisch	Japonés	Japonais	日本語	Japonês	Japonca	日语
+jw	Javanese	Яванский	Yava	Javanisch	Javanés	Javanais	ジャワ語	Javanês	Cava dili	爪哇语
+ka	Georgian	Грузинский	Gürcü	Georgisch	Georgiano	Géorgien	ジョージア語	Georgiano	Gürcüce	格鲁吉亚语
+kk	Kazakh	Казахский	Qazax	Kasachisch	Kazajo	Kazakh	カザフ語	Cazaque	Kazakça	哈萨克语
+km	Khmer	Кхмерский	Kxmer	Khmer	Jemer	Khmer	クメール語	Khmer	Khmer dili	高棉语
+kn	Kannada	Каннада	Kannada	Kannada	Canarés	Kannada	カンナダ語	Canarim	Kannada dili	卡纳达语
+ko	Korean	Корейский	Koreya	Koreanisch	Coreano	Coréen	韓国語	Coreano	Korece	韩语
+la	Latin	Латинский	Latın	Latein	Latín	Latin	ラテン語	Latim	Latince	拉丁语
+lb	Luxembourgish	Люксембургский	Lüksemburq	Luxemburgisch	Luxemburgués	Luxembourgeois	ルクセンブルク語	Luxemburguês	Lüksemburgca	卢森堡语
+ln	Lingala	Лингала	Linqala	Lingala	Lingala	Lingala	リンガラ語	Lingala	Lingala	林加拉语
+lo	Lao	Лаосский	Laos	Laotisch	Lao	Lao	ラオ語	Laosiano	Lao dili	老挝语
+lt	Lithuanian	Литовский	Litva	Litauisch	Lituano	Lituanien	リトアニア語	Lituano	Litvanca	立陶宛语
+lv	Latvian	Латышский	Latış	Lettisch	Letón	Letton	ラトビア語	Letão	Letonca	拉脱维亚语
+mg	Malagasy	Малагасийский	Malaqas	Malagasy	Malgache	Malgache	マダガスカル語	Malgaxe	Malgaşça	马拉加斯语
+mi	Māori	Маори	Māori	Māori	Maorí	Maori	マオリ語	Maori	Maori dili	毛利语
+mk	Macedonian	Македонский	Makedon	Mazedonisch	Macedonio	Macédonien	マケドニア語	Macedônio	Makedonca	马其顿语
+ml	Malayalam	Малаялам	Malayalam	Malayalam	Malayálam	Malayalam	マラヤーラム語	Malaiala	Malayalam dili	马拉雅拉姆语
+mn	Mongolian	Монгольский	Monqol	Mongolisch	Mongol	Mongol	モンゴル語	Mongol	Moğolca	蒙古语
+mr	Marathi	Маратхи	Marathi	Marathi	Maratí	Marathi	マラーティー語	Marati	Marathi dili	马拉地语
+ms	Malay	Малайский	Malay	Malaiisch	Malayo	Malais	マレー語	Malaio	Malayca	马来语
+mt	Maltese	Мальтийский	Malta	Maltesisch	Maltés	Maltais	マルタ語	Maltês	Maltaca	马耳他语
+my	Burmese	Бирманский	Birman	Birmanisch	Birmano	Birman	ミャンマー語	Birmanês	Birman dili	缅甸语
+nb	Norwegian Bokmål	Норвежский Букмол	Bokmal norveç	Norwegisch (Bokmål)	Noruego bokmal	Norvégien bokmål	ノルウェー語（ブークモール）	Bokmål norueguês	Norveççe Bokmål	书面挪威语
+ne	Nepali	Непальский	Nepal	Nepalesisch	Nepalí	Népalais	ネパール語	Nepalês	Nepalce	尼泊尔语
+nl	Dutch	Нидерландский	Holland	Niederländisch	Neerlandés	Néerlandais	オランダ語	Holandês	Felemenkçe	荷兰语
+nn	Norwegian Nynorsk	Нюнорск	Nünorsk norveç	Norwegisch (Nynorsk)	Noruego nynorsk	Norvégien nynorsk	ノルウェー語（ニーノシュク）	Nynorsk norueguês	Norveççe Nynorsk	新挪威语
+no	Norwegian	Норвежский	Bokmal norveç	Norwegisch (Bokmål)	Noruego bokmal	Norvégien bokmål	ノルウェー語（ブークモール）	Bokmål norueguês	Norveççe Bokmål	书面挪威语
+oc	Occitan	Окситанский	Oksitan	Okzitanisch	Occitano	Occitan	オック語	Occitânico	Oksitan dili	奥克语
+pa	Punjabi	Панджаби	Pəncab	Punjabi	Panyabí	Pendjabi	パンジャブ語	Panjabi	Pencapça	旁遮普语
+pl	Polish	Польский	Polyak	Polnisch	Polaco	Polonais	ポーランド語	Polonês	Lehçe	波兰语
+ps	Pashto	Пушту	Puştu	Paschtu	Pastún	Pachto	パシュトゥー語	Pashto	Peştuca	普什图语
+pt	Portuguese	Португальский	Portuqal	Portugiesisch	Portugués	Portugais	ポルトガル語	Português	Portekizce	葡萄牙语
+ro	Romanian	Румынский	Rumın	Rumänisch	Rumano	Roumain	ルーマニア語	Romeno	Rumence	罗马尼亚语
+ru	Russian	Русский	Rus	Russisch	Ruso	Russe	ロシア語	Russo	Rusça	俄语
+sa	Sanskrit	Санскрит	Sanskrit	Sanskrit	Sánscrito	Sanskrit	サンスクリット語	Sânscrito	Sanskrit	梵语
+sd	Sindhi	Синдхи	Sindhi	Sindhi	Sindi	Sindhi	シンド語	Sindi	Sindhi dili	信德语
+si	Sinhala	Сингальский	Sinhala	Singhalesisch	Cingalés	Cingalais	シンハラ語	Cingalês	Sinhali dili	僧伽罗语
+sk	Slovak	Словацкий	Slovak	Slowakisch	Eslovaco	Slovaque	スロバキア語	Eslovaco	Slovakça	斯洛伐克语
+sl	Slovenian	Словенский	Sloven	Slowenisch	Esloveno	Slovène	スロベニア語	Esloveno	Slovence	斯洛文尼亚语
+sn	Shona	Шона	Şona	Shona	Shona	Shona	ショナ語	Xona	Şona dili	绍纳语
+so	Somali	Сомали	Somali	Somali	Somalí	Somali	ソマリ語	Somali	Somalice	索马里语
+sq	Albanian	Албанский	Alban	Albanisch	Albanés	Albanais	アルバニア語	Albanês	Arnavutça	阿尔巴尼亚语
+sr	Serbian	Сербский	Serb	Serbisch	Serbio	Serbe	セルビア語	Sérvio	Sırpça	塞尔维亚语
+su	Sundanese	Сунданский	Sundan	Sundanesisch	Sundanés	Soundanais	スンダ語	Sundanês	Sunda dili	巽他语
+sv	Swedish	Шведский	İsveç	Schwedisch	Sueco	Suédois	スウェーデン語	Sueco	İsveççe	瑞典语
+sw	Swahili	Суахили	Suahili	Suaheli	Suajili	Swahili	スワヒリ語	Suaíli	Svahili dili	斯瓦希里语
+ta	Tamil	Тамильский	Tamil	Tamil	Tamil	Tamoul	タミル語	Tâmil	Tamilce	泰米尔语
+te	Telugu	Телугу	Teluqu	Telugu	Telugu	Télougou	テルグ語	Télugo	Telugu dili	泰卢固语
+tg	Tajik	Таджикский	Tacik	Tadschikisch	Tayiko	Tadjik	タジク語	Tadjique	Tacikçe	塔吉克语
+th	Thai	Тайский	Tay	Thailändisch	Tailandés	Thaï	タイ語	Tailandês	Tayca	泰语
+tk	Turkmen	Туркменский	Türkmən	Turkmenisch	Turcomano	Turkmène	トルクメン語	Turcomeno	Türkmence	土库曼语
+tl	Tagalog	Тагалог	Taqaloq	Tagalog	Tagalo	Tagalog	タガログ語	Tagalo	Tagalogca	他加禄语
+tr	Turkish	Турецкий	Türk	Türkisch	Turco	Turc	トルコ語	Turco	Türkçe	土耳其语
+tt	Tatar	Татарский	Tatar	Tatarisch	Tártaro	Tatar	タタール語	Tártaro	Tatarca	鞑靼语
+uk	Ukrainian	Украинский	Ukrayna	Ukrainisch	Ucraniano	Ukrainien	ウクライナ語	Ucraniano	Ukraynaca	乌克兰语
+ur	Urdu	Урду	Urdu	Urdu	Urdu	Ourdou	ウルドゥー語	Urdu	Urduca	乌尔都语
+uz	Uzbek	Узбекский	Özbək	Usbekisch	Uzbeko	Ouzbek	ウズベク語	Uzbeque	Özbekçe	乌兹别克语
+vi	Vietnamese	Вьетнамский	Vyetnam	Vietnamesisch	Vietnamita	Vietnamien	ベトナム語	Vietnamita	Vietnamca	越南语
+yi	Yiddish	Идиш	İdiş	Jiddisch	Yidis	Yiddish	イディッシュ語	Iídiche	Yidiş	意第绪语
+yo	Yoruba	Йоруба	Yoruba	Yoruba	Yoruba	Yoruba	ヨルバ語	Iorubá	Yorubaca	约鲁巴语
+yue	Cantonese	Кантонский	Kanton	Kantonesisch	Cantonés	Cantonais	広東語	Cantonês	Kantonca	粤语
+zh	Chinese	Китайский	Çin	Chinesisch	Chino	Chinois	中国語	Chinês	Çince	中文

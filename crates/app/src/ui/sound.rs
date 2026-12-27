@@ -5,12 +5,12 @@ use super::{
     library::reveal_label,
     parts::{Icon, IconButton, KeyCap, MenuButton, Page, Progress, Strip, Waveform},
     use_topic,
-    wave::{Overview, Wave, use_head},
+    wave::{HINT, Meter, Overview, Tracks, use_head},
 };
 use crate::{
     app::{Place, Topic, app, go},
     commands::Command,
-    desk::{Phase, Recording, SPEEDS},
+    desk::{Phase, Recording, SPEEDS, Spot, track_name},
     sys,
     words::{self, decimal, t, tf},
 };
@@ -25,9 +25,10 @@ fn in_seconds(seconds: f64, decimals: usize) -> String {
 pub fn Sound() -> Element {
     use_topic(Topic::Sound);
     use_hook(|| go(|| app().desk.find_recordings()));
-    let (phase, name, is_changed, recording, exporting, shows_help) =
-        app().desk.look(|s| (s.phase.clone(), s.name.clone(), s.edit.clone(), s.open_recording(), s.exporting, s.shows_help));
-    let is_changed = is_changed.count() > 0 && app().desk.has_changes();
+    let (phase, name, has_sound, recording, exporting, shows_help) =
+        app().desk.look(|s| (s.phase.clone(), s.name.clone(), s.count() > 0, s.open_recording(), s.exporting, s.shows_help));
+    let adds_to = app().desk.look(|s| s.take.is_some());
+    let is_changed = has_sound && app().desk.has_changes();
     let help = rsx! { if shows_help { Help {} } };
     match phase {
         Phase::Empty => rsx! { Page { title: t("Sound"), Start {} } {help} },
@@ -40,6 +41,7 @@ pub fn Sound() -> Element {
                 }
             }
         },
+        Phase::Recording if adds_to => rsx! { Page { title: name, note: t("Recording"), fills: true, Editor {} } },
         Phase::Recording => rsx! { Page { title: t("Sound"), fills: true, Recorder {} } },
         Phase::Ready => {
             let tools = rsx! {
@@ -68,15 +70,19 @@ pub fn Sound() -> Element {
 fn can(command: Command) -> bool {
     app().desk.look(|s| s.can(command))
 }
-fn perform(command: Command) {
+pub fn perform(command: Command) {
     app().desk.perform(command);
+}
+/// A command in a menu, if it can be done now.
+pub fn item(command: Command) -> Option<Item> {
+    can(command).then(|| Item::new(command.title(), command.icon(), move || perform(command)).detail(command.key()))
 }
 
 /// A button for a command, with its key in the tooltip.
 #[component]
 fn Tool(command: Command) -> Element {
     use_topic(Topic::Sound);
-    let is_on = command == Command::Loop && app().desk.look(|s| s.loops);
+    let is_on = app().desk.look(|s| (command == Command::Loop && s.loops) || (command == Command::Snap && s.snaps));
     rsx! { IconButton { icon: command.icon(), label: command.help(), class: if is_on { "on" } else { "" }, disabled: !can(command), onclick: move |_| perform(command) } }
 }
 
@@ -150,22 +156,10 @@ fn RecordingRow(recording: Recording) -> Element {
 #[component]
 fn Recorder() -> Element {
     use_topic(Topic::Sound);
-    let (recorded, into, count, levels) = app().desk.look(|s| {
-        (s.recorded, s.records_into.clone(), s.edit.count(), s.levels[s.levels.len().saturating_sub(220)..].to_vec())
-    });
-    let place = into.map(|place| {
-        if !place.is_empty() {
-            tf("Replaces %@ – %@, %@ long", &[&clock(place.start, 1), &clock(place.end, 1), &clock(place.len(), 1)])
-        } else if place.start == count {
-            t("Goes on at the end")
-        } else {
-            tf("Goes in at %@", &[&clock(place.start, 1)])
-        }
-    });
+    let (recorded, levels) = app().desk.look(|s| (s.recorded, s.levels[s.levels.len().saturating_sub(220)..].to_vec()));
     rsx! {
         div { class: "recorder",
             time { {in_seconds(recorded, 1)} }
-            if let Some(place) = place { p { "{place}" } }
             Waveform { levels }
             button { class: "round big", aria_label: t("Finish"), title: t("Finish"), onclick: move |_| app().desk.finish_recording(), Icon { name: "square", size: 24 } }
             p {
@@ -180,16 +174,22 @@ fn Recorder() -> Element {
 #[component]
 fn Editor() -> Element {
     use_topic(Topic::Sound);
-    let (count, notice, selection, is_playing, speed, has_selection) =
-        app().desk.look(|s| (s.edit.count(), s.notice.clone(), s.selection.clone(), s.is_playing(), s.speed, s.selection.is_some()));
-    let status = match (notice, selection) {
-        (Some(notice), _) => notice,
-        (None, Some(s)) => tf("%@ – %@  ·  %@ selected", &[&clock(s.start, 1), &clock(s.end, 1), &clock(s.len(), 1)]),
-        _ => t("Drag to select. Double-click selects a phrase."),
+    let (count, notice, selection, chosen, is_playing, speed, adding, is_recording) = app().desk.look(|s| {
+        let chosen = s.now.mix.span(&s.now.chosen).map(|span| (s.now.chosen.len(), span));
+        (s.count(), s.notice.clone(), s.now.selection.clone(), chosen, s.is_playing(), s.speed, s.adding, s.phase == Phase::Recording)
+    });
+    let has_selection = selection.is_some();
+    let status = match (HINT(), notice, selection, chosen) {
+        (Some(hint), ..) => hint,
+        (_, Some(notice), ..) => notice,
+        (.., Some(s), _) => tf("%@ – %@  ·  %@ selected", &[&clock(s.start, 1), &clock(s.end, 1), &clock(s.len(), 1)]),
+        (.., Some((1, s))) => tf("Clip: %@ – %@  ·  %@ long", &[&clock(s.start, 1), &clock(s.end, 1), &clock(s.len(), 1)]),
+        (.., Some((clips, _))) => tf("Clips selected: %@", &[&clips]),
+        _ => t("Drag a clip by its name, or drag below it to select time."),
     };
     let record_title = move |command: Command| if command == Command::Record && has_selection { t("Re-record") } else { command.title() };
     let additions = move |()| {
-        [Command::Record, Command::RecordAtEnd, Command::AddFile, Command::AddFileAtEnd]
+        [Command::Record, Command::RecordAtEnd, Command::RecordOnTop, Command::AddFile, Command::AddFileAtEnd, Command::AddFileOnTop]
             .map(|c| {
                 let item = Item::new(record_title(c), c.icon(), move || perform(c)).detail(c.key());
                 if c == Command::AddFile { item.line() } else { item }
@@ -197,7 +197,7 @@ fn Editor() -> Element {
             .to_vec()
     };
     let groups: [&[Command]; 4] = [
-        &[Command::Keep, Command::Delete, Command::Silence],
+        &[Command::Split, Command::Delete, Command::Keep, Command::Silence],
         &[Command::FadeIn, Command::FadeOut],
         &[Command::Quieter, Command::Louder, Command::Normalise],
         &[Command::ShortenPauses],
@@ -216,16 +216,22 @@ fn Editor() -> Element {
     rsx! {
         div { class: "editor",
             div { class: "board",
-                Wave {}
-                if count == 0 { p { class: "nothing", {tf("Nothing is left. %@ brings it back.", &[&Command::Undo.key()])} } }
+                Tracks {}
+                if count == 0 && !is_recording { p { class: "nothing", {tf("Nothing is left. %@ brings it back.", &[&Command::Undo.key()])} } }
                 Overview {}
                 div { class: "status",
-                    span { "{status}" }
+                    if let Some(share) = adding {
+                        span { class: "adding", {t("Reading the sound")} Progress { share: (share > 0.0).then_some(share) } button { class: "plain", onclick: move |_| app().desk.cancel_opening(), {t("Cancel")} } }
+                    } else {
+                        span { role: "status", "{status}" }
+                    }
+                    Tool { command: Command::Snap }
                     Tool { command: Command::ZoomOut }
                     Tool { command: Command::ZoomToFit }
                     Tool { command: Command::ZoomIn }
                 }
             }
+            if is_recording { TakeBar {} } else {
             div { class: "toolbox",
                 div { class: "group", {big(Command::Record)} MenuButton { icon: "plus", label: t("Add"), shows_label: true, items: additions } }
                 for (i, group) in groups.into_iter().enumerate() {
@@ -242,10 +248,35 @@ fn Editor() -> Element {
                     Tool { command: Command::ToEnd }
                 }
                 div { class: "side",
+                    Meter {}
                     Tool { command: Command::Loop }
                     MenuButton { icon: "", label: speed_name(speed), shows_label: true, items: speeds }
                 }
             }
+            }
+        }
+    }
+}
+
+/// While something is recorded for the sound that is open.
+#[component]
+fn TakeBar() -> Element {
+    use_topic(Topic::Sound);
+    let about = app().desk.look(|s| {
+        let take = s.take.as_ref()?;
+        Some(match take.spot {
+            Spot::NewTrack => tf("On %@, while the others play. Headphones keep them out of the recording.", &[&track_name(&s.now.mix, take.track)?]),
+            _ if take.replaces > 0 => tf("Replaces %@ – %@, %@ long", &[&clock(take.at, 1), &clock(take.at + take.replaces, 1), &clock(take.replaces, 1)]),
+            Spot::End => t("Goes on at the end"),
+            Spot::Here => tf("Goes in at %@", &[&clock(take.at, 1)]),
+        })
+    });
+    let recorded = app().desk.look(|s| s.recorded);
+    rsx! {
+        div { class: "take",
+            div { class: "clock", time { {in_seconds(recorded, 1)} } small { {about.unwrap_or_default()} } }
+            button { onclick: move |_| app().desk.cancel_recording(), {t("Throw it away")} KeyCap { label: "Esc" } }
+            button { class: "main", onclick: move |_| app().desk.finish_recording(), Icon { name: "square", size: 13 } {t("Finish")} }
         }
     }
 }
@@ -270,16 +301,21 @@ fn Help() -> Element {
         }
     };
     let zoom = if cfg!(target_os = "macos") { "Scroll to move along the sound, pinch or ⌘-scroll to zoom, ⇧-click to extend the selection." } else { "Scroll to move along the sound, Ctrl-scroll to zoom, Shift-click to extend the selection." };
+    let more = if cfg!(target_os = "macos") {
+        "Volume and fades change what’s selected, or else the whole track. ⌥-drag a clip to copy it, ⇧-click to pick several."
+    } else {
+        "Volume and fades change what’s selected, or else the whole track. Alt-drag a clip to copy it, Shift-click to pick several."
+    };
     rsx! {
         div { class: "scrim", onclick: close,
             div { class: "dialog help", role: "dialog", aria_label: t("Shortcuts"), onclick: move |e| e.stop_propagation(),
                 div { class: "top", h2 { {t("Shortcuts")} } button { class: "main", onclick: close, {t("Done")} } }
                 div { class: "columns",
-                    for (i, column) in [0..2, 2..4, 4..7].into_iter().enumerate() {
+                    for (i, column) in [0..3, 3..5, 5..8].into_iter().enumerate() {
                         div { key: "{i}", for group in &groups[column] { {list(group)} } }
                     }
                 }
-                p { {t(zoom)} " " {t("Volume and fades change the selection, or everything when nothing is selected; a fade then takes 1 second.")} }
+                p { {t(zoom)} " " {t(more)} }
             }
         }
     }

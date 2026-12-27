@@ -21,10 +21,10 @@ macro_rules! icons {
     };
 }
 icons! {
-    "app-window" "arrow-right" "audio-lines" "audio-waveform" "book-a" "check" "chevron-down" "chevron-left" "chevron-right" "circle"
+    "app-window" "arrow-right" "audio-lines" "audio-waveform" "book-a" "check" "chevron-down" "chevron-left" "chevron-right" "chevron-up" "circle"
     "circle-alert" "circle-arrow-down" "circle-check" "circle-dot" "circle-question-mark" "circle-x" "clock" "command" "copy" "crop"
-    "download" "ellipsis" "file-plus" "fold-horizontal" "folder" "info" "keyboard" "languages" "mic" "move-horizontal" "package" "pause"
-    "pencil" "play" "plus" "redo-2" "refresh-cw" "repeat" "rotate-ccw" "rotate-cw" "search" "settings" "share" "skip-back" "skip-forward"
+    "download" "ellipsis" "file-plus" "fold-horizontal" "folder" "headphones" "info" "keyboard" "languages" "layers" "magnet" "mic" "move-horizontal" "package" "pause"
+    "pencil" "play" "plus" "redo-2" "refresh-cw" "repeat" "rotate-ccw" "rotate-cw" "scissors" "search" "settings" "share" "skip-back" "skip-forward"
     "square" "text-cursor" "text-quote" "trash-2" "trending-down" "trending-up" "undo-2" "volume-1" "volume-2" "volume-x"
     "wand-sparkles" "x" "zoom-in" "zoom-out"
 }

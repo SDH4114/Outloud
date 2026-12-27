@@ -23,7 +23,7 @@ choice!(OverlayPosition { Bottom, Top });
 choice!(Output { Typing, Pasting, HistoryOnly });
 choice!(Submit { Off, Enter, CommandEnter });
 choice!(Theme { System, Light, Dark });
-choice!(Language { System, En, Ru });
+choice!(Language { System, En, Ru, Az, De, Es, Fr, Ja, Pt, Tr, Zh });
 
 /// A model the user brought along: a file or folder on this computer, or one from Hugging Face.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,6 +99,7 @@ pub struct Preferences {
     pub server_model: String,
     pub styles: Vec<AppStyle>,
 
+    pub looks_for_updates: bool,
     pub finished_setup: bool,
 }
 
@@ -144,6 +145,7 @@ impl Default for Preferences {
             server_url: "http://localhost:11434/v1".into(),
             server_model: String::new(),
             styles: vec![],
+            looks_for_updates: true,
             finished_setup: false,
         }
     }
@@ -185,6 +187,22 @@ impl Preferences {
             match serde_json::from_value(Value::Object(all.clone())) {
                 Ok(read) => best = read,
                 Err(_) => {
+                    // One bad item doesn't cost the others in its list.
+                    if let Value::Array(items) = value {
+                        let mut good = vec![];
+                        for item in items {
+                            good.push(item.clone());
+                            all.insert(key.clone(), Value::Array(good.clone()));
+                            match serde_json::from_value(Value::Object(all.clone())) {
+                                Ok(read) => best = read,
+                                Err(_) => drop(good.pop()),
+                            }
+                        }
+                        if !good.is_empty() {
+                            all.insert(key.clone(), Value::Array(good));
+                            continue;
+                        }
+                    }
                     match old {
                         Some(old) => all.insert(key.clone(), old),
                         None => all.remove(key),
@@ -196,11 +214,19 @@ impl Preferences {
         best
     }
 
-    pub fn load(folder: &Path) -> Self {
-        match std::fs::read(folder.join("preferences.json")).ok() {
-            Some(saved) => Self::read(&saved),
+    /// The saved settings, and whether they could be read. A file that can't be is set aside, never written over.
+    pub fn load(folder: &Path) -> (Self, bool) {
+        let path = folder.join("preferences.json");
+        match std::fs::read(&path) {
+            Ok(saved) if serde_json::from_slice::<Map<String, Value>>(&saved).is_ok() => (Self::read(&saved), true),
             // The first start of this version: the settings of the one before.
-            None => sys::earlier_preferences().map_or_else(Self::default, |saved| Self::read(&saved)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (sys::earlier_preferences().map_or_else(Self::default, |saved| Self::read(&saved)), true)
+            }
+            _ => {
+                let _ = std::fs::rename(&path, path.with_extension(format!("json.unreadable-{}", chrono::Utc::now().timestamp())));
+                (Self::default(), false)
+            }
         }
     }
 
@@ -216,6 +242,19 @@ impl Preferences {
 mod tests {
     use super::*;
     use crate::shortcut::{Lone, Modifiers};
+
+    #[test]
+    fn a_broken_file_is_kept_and_a_broken_item_costs_only_itself() {
+        let folder = std::env::temp_dir().join(format!("talky-prefs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("preferences.json"), "{\"words\":[\"Ta").unwrap();
+        assert_eq!(Preferences::load(&folder), (Preferences::default(), false));
+        let kept = std::fs::read_dir(&folder).unwrap().flatten().next().unwrap().path();
+        assert!(kept.to_string_lossy().contains("unreadable") && std::fs::read_to_string(kept).unwrap().contains("Ta"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        let read = Preferences::read(br#"{"ownModels":[{"id":"a/b","name":"A","megabytes":5},{"id":7}],"words":["x",3,"y"]}"#);
+        assert_eq!((read.own_models.len(), read.words), (1, vec!["x".to_string(), "y".into()]));
+    }
 
     #[test]
     fn reads_what_the_swift_app_saved() {

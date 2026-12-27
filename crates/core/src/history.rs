@@ -3,7 +3,8 @@ use chrono::{DateTime, SubsecRound, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -155,7 +156,11 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".new");
     let new = path.with_file_name(name);
-    fs::write(&new, data)?;
+    let mut file = fs::File::create(&new)?;
+    file.write_all(data)?;
+    // Or a power cut after renaming could leave an empty file in place of the good one.
+    file.sync_all()?;
+    drop(file);
     fs::rename(new, path)
 }
 

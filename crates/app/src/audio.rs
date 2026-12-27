@@ -20,7 +20,7 @@ use std::{
     thread,
     time::Duration,
 };
-use talky_core::{SPEECH_RATE, SoundEdit, SoundSource, resample::Resampler, stretch::Stretcher};
+use talky_core::{Mix, SPEECH_RATE, SoundSource, resample::Resampler, stretch::Stretcher};
 use talky_engine::{Cancel, media, writer::WavFile};
 
 pub const SILENCE: f32 = -75.0;
@@ -91,6 +91,8 @@ struct Taken {
     /// Loudness right now, in decibels below the loudest possible, as bits.
     level: AtomicU32,
     sink: Mutex<Option<Sink>>,
+    /// The microphone was unplugged, or something like that.
+    is_broken: AtomicBool,
 }
 
 impl Taken {
@@ -116,7 +118,7 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn start(microphone: Option<&str>, rate: usize, sink: Option<Sink>) -> Result<Self, String> {
-        let taken = Arc::new(Taken { samples: Mutex::default(), level: AtomicU32::new(SILENCE.to_bits()), sink: Mutex::new(sink) });
+        let taken = Arc::new(Taken { samples: Mutex::default(), level: AtomicU32::new(SILENCE.to_bits()), sink: Mutex::new(sink), is_broken: AtomicBool::new(false) });
         let (stop, stopped) = mpsc::channel();
         let (ready, started) = mpsc::channel();
         let (own, microphone) = (taken.clone(), microphone.map(String::from));
@@ -150,6 +152,10 @@ impl Recorder {
     pub fn decibels(&self) -> f32 {
         f32::from_bits(self.taken.level.load(Relaxed))
     }
+    /// Whether nothing more will come.
+    pub fn is_broken(&self) -> bool {
+        self.taken.is_broken.load(Relaxed)
+    }
     pub fn stop(&mut self) {
         self.stop = None;
         if let Some(thread) = self.thread.take() {
@@ -171,6 +177,12 @@ fn listen(microphone: Option<&str>, rate: usize, taken: Arc<Taken>) -> Result<St
     let channels = usize::from(config.channels()).max(1);
     let mut resampler = Resampler::new(config.sample_rate() as usize, rate, 1);
     let (mut all, mut mono, mut out) = (vec![], vec![], vec![]);
+    let errors = taken.clone();
+    let on_error = move |error: cpal::Error| {
+        if is_fatal(error.kind()) {
+            errors.is_broken.store(true, Relaxed);
+        }
+    };
     let stream = device
         .build_input_stream_raw(
             config.config(),
@@ -183,7 +195,7 @@ fn listen(microphone: Option<&str>, rate: usize, taken: Arc<Taken>) -> Result<St
                 resampler.process(&mono, &mut out);
                 taken.add(&out);
             },
-            |_| (),
+            on_error,
             None,
         )
         .map_err(|e| e.to_string())?;
@@ -247,6 +259,10 @@ impl SoundRecording {
     }
     pub fn decibels(&self) -> f32 {
         self.recorder.decibels()
+    }
+    /// Whether it can't go on: no microphone any more, or no room on the disk.
+    pub fn is_broken(&self) -> bool {
+        self.recorder.is_broken() || self.file.lock().1.is_some()
     }
     pub fn finish(&mut self) -> io::Result<()> {
         self.recorder.stop();
@@ -330,7 +346,7 @@ pub enum Ended {
     Interrupted,
 }
 
-/// Plays an edited sound straight from its edits, without preparing a file first. Stops when dropped.
+/// Plays an arrangement straight from its clips, without preparing a file first. Stops when dropped.
 pub struct Player {
     waiting: Arc<Waiting>,
     is_stopped: Arc<AtomicBool>,
@@ -339,10 +355,11 @@ pub struct Player {
     loops: bool,
     /// Frames of the sound that pass with each frame of the device.
     pace: f64,
+    mix: Arc<Mutex<Arc<Mix>>>,
 }
 
 pub struct Tune {
-    pub edit: SoundEdit,
+    pub mix: Arc<Mix>,
     pub start: usize,
     pub range: Range<usize>,
     pub loops: bool,
@@ -358,19 +375,26 @@ impl Player {
         let (start, range, speed) = (tune.start, tune.range.clone(), tune.speed);
         let (ready, started) = mpsc::channel();
         let (own, stop) = (waiting.clone(), is_stopped.clone());
+        let mix = Arc::new(Mutex::new(tune.mix.clone()));
+        let heard = mix.clone();
         thread::spawn(move || {
             let (stream, rate) = match speak(None, own.clone()) {
                 Ok(open) => open,
                 Err(error) => return drop(ready.send(Err(error))),
             };
             let _ = ready.send(Ok(rate));
-            if let Some(ended) = feed(&tune, loops, rate, &own, &stop) {
+            if let Some(ended) = feed(&tune, &heard, loops, rate, &own, &stop) {
                 drop(stream);
                 on_end(ended);
             }
         });
         let rate = started.recv().unwrap_or_else(|_| Err(String::new()))?;
-        Ok(Self { waiting, is_stopped, start, range, loops, pace: SoundSource::RATE as f64 / rate as f64 * speed })
+        Ok(Self { waiting, is_stopped, start, range, loops, pace: SoundSource::RATE as f64 / rate as f64 * speed, mix })
+    }
+
+    /// Goes on with another arrangement of the same length, in a moment.
+    pub fn change(&self, mix: Arc<Mix>) {
+        *self.mix.lock() = mix;
     }
 
     /// The frame being heard.
@@ -389,7 +413,7 @@ impl Drop for Player {
     }
 }
 
-fn feed(tune: &Tune, loops: bool, rate: usize, waiting: &Waiting, stop: &AtomicBool) -> Option<Ended> {
+fn feed(tune: &Tune, mix: &Mutex<Arc<Mix>>, loops: bool, rate: usize, waiting: &Waiting, stop: &AtomicBool) -> Option<Ended> {
     const PIECE: usize = 4_096;
     let mut next = tune.start;
     let mut stretcher = (tune.speed != 1.0).then(|| Stretcher::new(tune.speed));
@@ -407,7 +431,7 @@ fn feed(tune: &Tune, loops: bool, rate: usize, waiting: &Waiting, stop: &AtomicB
         if is_over && ready == 0 {
             return Some(Ended::Done);
         }
-        if is_over || ready > rate / 4 {
+        if is_over || ready > rate / 6 {
             thread::sleep(Duration::from_millis(10));
             continue;
         }
@@ -416,7 +440,8 @@ fn feed(tune: &Tune, loops: bool, rate: usize, waiting: &Waiting, stop: &AtomicB
         }
         let count = PIECE.min(tune.range.end.saturating_sub(next));
         let mut sound = vec![0.0; count * 2];
-        tune.edit.render(next, &mut sound);
+        let now = mix.lock().clone();
+        now.render(next, &mut sound);
         next += count;
         is_over = !loops && next >= tune.range.end;
         if let Some(stretcher) = &mut stretcher {

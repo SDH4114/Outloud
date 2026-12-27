@@ -658,6 +658,7 @@ unsafe fn png(image: *mut CGImage) -> Option<Vec<u8>> {
     }
 }
 
+#[cfg_attr(not(feature = "trial"), expect(dead_code, reason = "only trials use it"))]
 /// Pictures of our own windows, glass and all, for trials. macOS lets an app take them without a permission, though the
 /// function is no longer declared.
 pub fn pictures() -> Vec<(String, Vec<u8>)> {
@@ -686,6 +687,7 @@ pub fn pictures() -> Vec<(String, Vec<u8>)> {
     }
 }
 
+#[cfg_attr(not(feature = "trial"), expect(dead_code, reason = "only trials use it"))]
 /// Presses a key in the main window through the event queue, as if a Russian layout were on. For trials.
 pub fn press_in_window(window: &Window, code: &str, modifiers: u8) {
     let Some(code) = mac_code(code) else { return };
@@ -843,9 +845,34 @@ pub fn manage_downloaded_languages() {
 
 /// Opens the app again; this one should end now.
 pub fn restart() {
+    let _ = std::process::Command::new("/usr/bin/open").arg("-n").arg(bundle()).spawn();
+}
+
+fn bundle() -> PathBuf {
     let bundle: Retained<AnyObject> = unsafe { msg_send![class!(NSBundle), mainBundle] };
     let place: Retained<NSString> = unsafe { msg_send![&*bundle, bundlePath] };
-    let _ = std::process::Command::new("/usr/bin/open").args(["-n", &place.to_string()]).spawn();
+    PathBuf::from(place.to_string())
+}
+
+/// The app, to be replaced by a newer one. `None` when it isn't one, or runs from the copy macOS makes of apps opened right
+/// where they were downloaded.
+pub fn own_place() -> Option<PathBuf> {
+    Some(bundle()).filter(|b| b.extension().is_some_and(|e| e == "app") && !b.to_string_lossy().contains("/AppTranslocation/"))
+}
+
+/// Whether this is Talky, whole and signed.
+pub fn is_ours(app: &Path) -> bool {
+    let check = std::process::Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", "-R=identifier \"com.amikolabs.talky\""])
+        .arg(app)
+        .output();
+    check.is_ok_and(|c| c.status.success())
+}
+
+pub fn open_page(address: &str) {
+    if let Some(address) = NSURL::URLWithString(&constant(address)) {
+        let _: bool = unsafe { msg_send![&*workspace(), openURL: &*address] };
+    }
 }
 
 static LOG: Mutex<Option<Ref2>> = Mutex::new(None);

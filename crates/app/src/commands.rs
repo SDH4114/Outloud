@@ -64,6 +64,9 @@ commands! {
     ExtendBack "Select backwards" "chevron-left" [shift("ArrowLeft")],
     ExtendForward "Select forwards" "chevron-right" [shift("ArrowRight")],
     Delete "Delete" "trash-2" [key("Backspace"), key("Delete")],
+    Split "Split" "scissors" [key("S")],
+    DeleteOther "Delete the other way" "trash-2" [shift("Backspace")],
+    CloseGap "Close the gap" "fold-horizontal" [key("J")],
     Keep "Trim" "crop" [key("T")],
     Silence "Silence" "volume-x" [key("M")],
     FadeIn "Fade in" "trending-up" [key("F")],
@@ -87,8 +90,21 @@ commands! {
     Transcribe "Get the text" "text-quote" [main("Enter")],
     Help "Shortcuts" "keyboard" [key("H")],
     RecordAtEnd "Record at the end" "circle-dot" [shift("R")],
+    RecordOnTop "Record on a new track" "circle-dot" [option("R")],
     AddFile "Add a file here" "file-plus" [key("A")],
     AddFileAtEnd "Add a file at the end" "file-plus" [shift("A")],
+    AddFileOnTop "Add a file on a new track" "layers" [option("A")],
+    NewTrack "New track" "plus" [main("T")],
+    DeleteTrack "Delete the track" "trash-2" [main("Backspace")],
+    TrackAbove "Track above" "chevron-up" [main("ArrowUp")],
+    TrackBelow "Track below" "chevron-down" [main("ArrowDown")],
+    Mute "Mute the track" "volume-x" [shift("M")],
+    Solo "Only this track" "headphones" [shift("S")],
+    MoveUp "Move clips up a track" "chevron-up" [option("ArrowUp")],
+    MoveDown "Move clips down a track" "chevron-down" [option("ArrowDown")],
+    NudgeBack "Move clips 0.1 seconds back" "chevron-left" [key(",")],
+    NudgeForward "Move clips 0.1 seconds on" "chevron-right" [key(".")],
+    Snap "Snap to clips" "magnet" [key("Q")],
 }
 
 impl Command {
@@ -109,6 +125,12 @@ impl Command {
         let detail = match self {
             Command::Record => "Records over the selection, or adds at the playhead when nothing is selected",
             Command::Keep => "Keeps only what’s selected",
+            Command::Split => "Cuts the clip in two at the playhead, or around the selection",
+            Command::CloseGap => "Moves what comes after the gap up to it",
+            Command::RecordOnTop => "The other tracks play along; headphones keep them out of the recording",
+            Command::Delete => "Selected time closes up; a selected clip leaves its place empty",
+            Command::DeleteOther => "Selected time leaves a gap; what comes after a selected clip closes up",
+            Command::FadeIn | Command::FadeOut => "A second time takes it off a clip again",
             Command::Louder => "2 dB louder",
             Command::Quieter => "2 dB quieter",
             Command::Normalise => "Brings speech to a good volume without distorting it",
@@ -125,18 +147,20 @@ impl Command {
         matches!(
             self,
             Back | Forward | BackABit | ForwardABit | ExtendBack | ExtendForward | ZoomIn | ZoomOut | Louder | Quieter | Undo | Redo
+                | NudgeBack | NudgeForward
         )
     }
 
-    pub fn groups() -> [(&'static str, Vec<Command>); 7] {
+    pub fn groups() -> [(&'static str, Vec<Command>); 8] {
         use Command::*;
         [
             ("Playback", vec![Play, Back, Forward, BackABit, ForwardABit, ToStart, ToEnd, Loop, Slower, Faster]),
             ("Selecting", vec![SelectAll, SelectNone, SelectFrom, SelectTo, ExtendBack, ExtendForward]),
-            ("Edits", vec![Delete, Keep, Silence, Cut, Copy, Paste, Duplicate, Undo, Redo]),
+            ("View", vec![ZoomIn, ZoomOut, ZoomToSelection, ZoomToFit, Snap]),
+            ("Edits", vec![Split, Delete, DeleteOther, CloseGap, Keep, Silence, Cut, Copy, Paste, Duplicate, Undo, Redo]),
             ("Volume", vec![Louder, Quieter, Normalise, FadeIn, FadeOut, ShortenPauses]),
-            ("View", vec![ZoomIn, ZoomOut, ZoomToSelection, ZoomToFit]),
-            ("Adding", vec![Record, RecordAtEnd, AddFile, AddFileAtEnd]),
+            ("Tracks and clips", vec![NewTrack, DeleteTrack, TrackAbove, TrackBelow, Mute, Solo, MoveUp, MoveDown, NudgeBack, NudgeForward]),
+            ("Adding", vec![Record, RecordAtEnd, RecordOnTop, AddFile, AddFileAtEnd, AddFileOnTop]),
             ("File", vec![Open, Export, Transcribe, Help]),
         ]
     }

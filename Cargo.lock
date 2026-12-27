@@ -4563,6 +4563,16 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+ "sha2-asm",
+]
+
+[[package]]
+name = "sha2-asm"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -5085,7 +5095,7 @@ dependencies = [
 
 [[package]]
 name = "talky"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2",
  "chrono",
@@ -5114,7 +5124,7 @@ dependencies = [
 
 [[package]]
 name = "talky-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5124,7 +5134,7 @@ dependencies = [
 
 [[package]]
 name = "talky-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "any_ascii",
  "chrono",
@@ -5141,12 +5151,13 @@ dependencies = [
 
 [[package]]
 name = "talky-engine"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "libc",
  "mlx-rs",
  "serde",
  "serde_json",
+ "sha2",
  "symphonia",
  "talky-core",
  "tempfile",

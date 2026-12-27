@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lists the interface's strings that have no Russian translation, and translations nothing uses.
+"""Lists the interface's strings that have no translation, and translations nothing uses.
 
 Any text in the code that looks like words counts, so a few lines are false alarms; `// not words` at a line's end hides them.
 """
@@ -7,7 +7,7 @@ import pathlib
 import re
 
 root = pathlib.Path(__file__).resolve().parent.parent / "crates"
-table = (root / "app/assets/ru.strings").read_text()
+table = (root / "app/assets/strings/ru.strings").read_text()
 known = {k.replace('\\"', '"') for k in re.findall(r'^"((?:[^"\\]|\\.)*)"\s*=', table, re.M)}
 used = set()
 for path in sorted([*(root / "app/src").rglob("*.rs"), root / "engine/src/store.rs"]):

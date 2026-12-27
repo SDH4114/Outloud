@@ -4,10 +4,10 @@
 On-device dictation and transcription for the Mac and Windows, for anyone in any language. Speed is the reason it exists.
 
 ## What it does
-Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with an editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history.
+Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with a multitrack editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history, updates from GitHub. The interface speaks ten languages.
 
 ## Status
-Version 0.6.0 on the branch `rust`: everything rewritten in Rust, with a Windows build. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; don't add to it.
+Version 0.7.0 on the branch `rust`: everything rewritten in Rust, with a Windows build. No release is published and the repository has no remote yet, so the app's own updates have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; don't add to it.
 Mac: checked by driving the app with recorded speech (`scripts/try.sh`). Windows: built on a Mac; recognition on the processor and the system layer's tests ran in CrossOver. **Never run on real Windows**: the window, the microphone, shortcuts and Vulkan are unchecked there.
 The agent can't check a real microphone, the global shortcut or typing into other apps on a Mac: they need permissions only the user can give.
 
@@ -17,7 +17,7 @@ Rust 2024. Interface: Dioxus 0.7 desktop (a system web view: WebKit, WebView2) w
 ## Structure
 - `crates/core/`: logic without models or UI, with fast tests.
 - `crates/engine/`: `mlx/` (Mac only), `ggml.rs`, `worker.rs` (`Speech`: one thread owns the model), `store.rs` (models on offer, downloads), `media.rs`, `writer.rs` (export).
-- `crates/app/`: the app. `app.rs` ties it together, `dictation.rs`, `files.rs`, `desk.rs` (sound editor), `shell.rs` (windows, tray, hot keys), `prefs.rs`, `trial.rs`; `ui/` the pages; `sys/mac.rs` and `sys/windows.rs` have the same functions; `assets/` CSS, icons, Russian in `ru.strings`.
+- `crates/app/`: the app. `app.rs` ties it together, `dictation.rs`, `files.rs`, `desk.rs` (sound editor), `updates.rs` (looks for a new version and installs it), `shell.rs` (windows, tray, hot keys), `prefs.rs`, `trial.rs`; `ui/` the pages; `sys/mac.rs` and `sys/windows.rs` have the same functions; `assets/` CSS, icons, `strings/` (a file for each language of the interface), `mac/` (the few strings macOS reads), `languages.tsv` (names of languages).
 - `crates/cli/`: `talky-cli`, to transcribe and benchmark.
 - `.cargo/mac.cmake`, `scripts/`, `docs/` (benchmarks, design, plan).
 - `hand/`: a third-party app kept locally for reference. Git-ignored; copy no code from it and don't name it in the app.
@@ -29,16 +29,16 @@ A ggml model that fails on the graphics card is loaded again on the processor; a
 `LiveText` shows a word once two guesses agree on it. `foreign` puts back words the final reading spelled in another alphabet than the overlay did.
 State lives in `App`, outside the interface; `changed(Topic::…)` tells components, which subscribe with `use_topic`. Work runs on threads (`go`), never in the interface.
 Closing the main window leaves the app in the menu bar or tray; `App::show` brings it back.
-Sound editor: a file is decoded to a 48 kHz stereo raw file that is memory-mapped; an edit is a list of clips pointing into it, so edits are instant and undo keeps old lists. `commands.rs` is the one table of actions and keys.
+Sound editor: a file is decoded to a 48 kHz stereo raw file that is memory-mapped. `core::mix::Mix` is tracks of clips; a clip is a window onto a `SoundEdit`, a list of pieces pointing into such files. So edits are instant and undo keeps old lists. `desk.rs` holds the state and the gestures, `ui/wave.rs` finds what is under the pointer. `commands.rs` is the one table of actions and keys.
 Files wait between batches while someone dictates.
 
 ## Commands
 - `cargo test --workspace`: all tests.
 - `cargo build -p talky --features trial`, then `scripts/try.sh`: drives the app on throwaway data. Commands are in `crates/app/src/trial.rs`.
-- `scripts/mac.sh [trial]`: `dist/mac/Talky.app`.
+- `scripts/mac.sh [trial]`: `dist/mac/Talky.app`, and `dist/Talky-<version>-mac.zip` for a release.
 - `scripts/windows.sh`: `dist/Talky-<version>-windows.zip`, built on a Mac. `scripts/windows.sh test` builds the tests to run on Windows or in CrossOver.
 - `target/release/talky-cli bench <refs.json> <model>…`: accuracy and speed.
-- `python3 scripts/words.py`: strings without a Russian translation; what it still lists now are names and keys.
+- `python3 scripts/words.py`: strings missing from `ru.strings`, which a test holds the other languages to; what it still lists now are names and keys.
 - The Swift app: `scripts/app.sh`, `swift test --package-path Core`.
 
 ## Conventions
@@ -68,6 +68,10 @@ Files wait between batches while someone dictates.
 - The words matter most: text goes to history before typing, and a failed style still types the plain text.
 - Text is typed as key events (`Keystroke`) and stays off the clipboard unless the user chooses pasting or copying. A line break is ⇧↩, since ↩ would send a chat message. By itself only voice editing uses ⌘C, for apps that don’t share their selection, and it restores the clipboard.
 
+- Updates: `REPOSITORY` in `updates.rs`; “no release” (404) counts as up to date. A file is installed only with GitHub's SHA-256 and, on a Mac, a whole signature with our identifier. The app swaps itself by renaming, then restarts. In a trial `TALKY_UPDATES` is the address to ask.
+- A new text needs a line in every file of `assets/strings/`, or a test fails.
+- “um” is only dropped in languages where it isn't a word (it is in German and Portuguese).
+
 ## Gotchas
 - MLX and ggml both define `gguf_get_key`; `.cargo/mac.cmake` renames ggml's. Without it reading a GGUF file crashes.
 - An ordinary `exit` with a ggml model in memory aborts: leave through `app::leave`.
@@ -78,6 +82,7 @@ Files wait between batches while someone dictates.
 - Vulkan in CrossOver goes through MoltenVK, where the models write nonsense: set `GGML_DISABLE_VULKAN=1` there.
 - Ad hoc signing: `mac.sh` sets the requirement to the bundle identifier so that permissions should outlive a rebuild (not verified).
 - MLX compiles its shaders on first use, so the model is warmed at launch.
-- Don't replace the app while it runs.
+- Don't replace the app while it runs, except the way `updates.rs` does it: by renaming, then restarting at once.
+- `sha2` has its `asm` feature on the Mac only; with it the Windows build fails.
 - Speech levels are judged relative to the recording. Absolute thresholds dropped quiet voices.
 - Time comparisons need alternating runs: Low Power Mode and other apps change the GPU's speed twofold.

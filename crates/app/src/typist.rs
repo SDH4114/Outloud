@@ -50,8 +50,10 @@ fn paste(text: &str, keeps: bool) -> bool {
 }
 
 /// The front app's selected text, by way of copying it, for apps that don't share it directly.
-pub fn copy_selection() -> String {
-    if trial::name().is_some() {
+pub fn copy_selection(app: Option<&str>) -> String {
+    // On Windows the same keys stop whatever runs in a terminal when nothing is selected there.
+    let stops_programs = cfg!(windows) && app.is_some_and(is_terminal);
+    if trial::name().is_some() || stops_programs {
         return String::new();
     }
     let (before, count) = (sys::clipboard(), sys::clipboard_count());
@@ -65,4 +67,24 @@ pub fn copy_selection() -> String {
         sleep(Duration::from_millis(20));
     }
     String::new()
+}
+
+/// Whether a Windows program, by its file's name, is a terminal.
+fn is_terminal(program: &str) -> bool {
+    const TERMINALS: [&str; 14] = [
+        "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "wezterm-gui", "alacritty", "mintty", "conemu64",
+        "conemu", "putty", "tabby", "ghostty",
+    ];
+    TERMINALS.contains(&program.trim_end_matches(".exe"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminals_are_known() {
+        assert!(is_terminal("windowsterminal.exe") && is_terminal("cmd.exe"));
+        assert!(!is_terminal("winword.exe"));
+    }
 }

@@ -1,4 +1,4 @@
-//! The sound that is open: playing it, recording it, and every edit made to it. The file it came from is never
+//! The sound that is open: playing it, recording it, and every edit made to it. The files it came from are never
 //! changed; edits end up in a new one when exported.
 
 use crate::{
@@ -13,6 +13,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
 use std::{
+    collections::BTreeSet,
     fs,
     io::{self, Read, Seek, SeekFrom},
     ops::Range,
@@ -22,7 +23,9 @@ use std::{
     time::Duration,
 };
 use talky_core::{
-    SoundEdit, SoundSource, names,
+    Mix, SoundEdit, SoundSource,
+    mix::{Clip, Cutting, Edge, Track, snap},
+    names,
     sound_edit::{clock, gain},
 };
 use talky_engine::{
@@ -35,6 +38,9 @@ const RATE: usize = SoundSource::RATE;
 pub const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// As close as it gets: 10 ms across the window.
 const CLOSEST: usize = RATE / 100;
+static NO_CLIPS: BTreeSet<u64> = BTreeSet::new();
+/// How long a fade is when nobody says.
+const FADE: usize = RATE;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Phase {
@@ -68,44 +74,117 @@ fn stem(path: &Path) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-#[derive(Clone)]
-struct Moment {
-    edit: SoundEdit,
-    selection: Option<Range<usize>>,
+/// The arrangement and what is picked in it: what undoing brings back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Moment {
+    pub mix: Mix,
+    /// A stretch of time on some tracks. There is either this or `chosen`.
+    pub selection: Option<Range<usize>>,
+    pub lanes: Vec<u64>,
+    /// Clips picked as a whole.
+    pub chosen: BTreeSet<u64>,
+    /// The track that new sound goes to, and that commands mean when nothing is picked.
+    pub focus: u64,
+    /// Where playing starts, and where pasted and recorded sound goes.
     playhead: usize,
+}
+
+impl Moment {
+    /// The tracks an edit is for.
+    fn tracks(&self) -> Vec<u64> {
+        if self.selection.is_some() && !self.lanes.is_empty() {
+            return self.lanes.clone();
+        }
+        let of_chosen: Vec<u64> = self.chosen.iter().filter_map(|c| Some(self.mix.clip(*c)?.0.id)).collect();
+        if of_chosen.is_empty() { vec![self.focus] } else { of_chosen }
+    }
+    /// The clips a change of volume is for, when no time is selected.
+    fn meant(&self) -> BTreeSet<u64> {
+        if !self.chosen.is_empty() {
+            return self.chosen.clone();
+        }
+        self.mix.track(self.focus).map(|t| t.clips().iter().map(|c| c.id).collect()).unwrap_or_default()
+    }
+    fn pick(&mut self, clips: BTreeSet<u64>) {
+        if let Some((track, _)) = clips.first().and_then(|c| self.mix.clip(*c)) {
+            self.focus = track.id;
+        }
+        self.selection = None;
+        self.chosen = clips;
+    }
+    /// What dragged things snap to, but for the clips that are dragged.
+    fn marks(&self, without: &BTreeSet<u64>) -> Vec<usize> {
+        let mut marks = self.mix.marks(without);
+        marks.push(self.playhead);
+        marks
+    }
+    /// Forgets what isn't there any more.
+    fn tidy(&mut self) {
+        if self.mix.track(self.focus).is_none() {
+            self.focus = self.mix.tracks.first().map_or(0, |t| t.id);
+        }
+        self.lanes.retain(|l| self.mix.index(*l).is_some());
+        self.chosen.retain(|c| self.mix.clip(*c).is_some());
+        let end = self.mix.count();
+        self.selection = self.selection.take().map(|s| s.start.min(end)..s.end.min(end)).filter(|s| !s.is_empty());
+    }
+}
+
+/// Where new sound goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Spot {
+    /// In place of the selection, or else at the playhead, moving what comes after.
+    Here,
+    End,
+    /// On a track of its own, at the playhead.
+    NewTrack,
+}
+
+/// A recording for a sound that is open already.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Take {
+    pub spot: Spot,
+    pub track: u64,
+    pub at: usize,
+    /// How much it replaces.
+    pub replaces: usize,
+    /// Frames recorded before the other tracks began to play along.
+    lead: usize,
 }
 
 pub struct Sound {
     pub phase: Phase,
     /// What the sound is called: a file's name without its ending.
     pub name: String,
-    pub edit: SoundEdit,
-    /// Where playing starts, and where pasted and recorded sound goes.
-    playhead: usize,
-    pub selection: Option<Range<usize>>,
+    pub now: Moment,
     /// The frames on show.
     pub visible: Range<usize>,
     pub loops: bool,
     pub speed: f64,
+    /// Whether dragged things stop at the edges of others.
+    pub snaps: bool,
     pub recordings: Vec<Recording>,
-    /// How far an export has come.
+    /// How far an export has come, and a file being added.
     pub exporting: Option<f64>,
+    pub adding: Option<f64>,
     /// A short word on what an edit did, shown for a moment.
     pub notice: Option<String>,
     pub shows_help: bool,
-    /// The last seconds of loudness while recording, newest last, and its length.
+    /// Loudness while recording, 20 times a second, and its length.
     pub levels: Vec<f32>,
     pub recorded: f64,
-    /// What the recording replaces, or the place it goes to; `None` makes a new sound.
-    pub records_into: Option<Range<usize>>,
+    /// Where the recording goes; `None` makes a new sound.
+    pub take: Option<Take>,
 
     undone: Vec<Moment>,
     done: Vec<Moment>,
+    /// How it was before what is being dragged was picked up.
+    before: Option<Moment>,
     /// As opened, and as last exported.
-    opened: SoundEdit,
-    saved: SoundEdit,
+    opened: Mix,
+    saved: Mix,
     original: Option<PathBuf>,
-    clipboard: Option<SoundEdit>,
+    clipboard: Option<Cutting>,
     /// The end of the selection that stays put while the other is moved.
     anchor: Option<usize>,
     opening: Cancel,
@@ -120,26 +199,41 @@ impl Sound {
     pub fn is_playing(&self) -> bool {
         self.player.is_some()
     }
+    pub fn count(&self) -> usize {
+        self.now.mix.count()
+    }
     pub fn head(&self) -> usize {
-        self.player.as_ref().map_or(self.playhead, |p| p.position().min(self.edit.count()))
+        if let (Phase::Recording, Some(take)) = (&self.phase, &self.take) {
+            return take.at + ((self.recorded * RATE as f64) as usize).saturating_sub(take.lead);
+        }
+        self.player.as_ref().map_or(self.now.playhead, |p| p.position().min(self.count()))
     }
     fn has_changes(&self) -> bool {
-        self.phase == Phase::Ready && self.edit != self.saved
+        self.phase == Phase::Ready && self.now.mix != self.saved
     }
-    /// What volume and exports apply to: the selection, or everything.
-    pub fn target(&self) -> Range<usize> {
-        self.selection.clone().unwrap_or(0..self.edit.count())
+    /// What exports are of: the selection, or everything.
+    fn target(&self) -> Range<usize> {
+        self.now.selection.clone().unwrap_or(0..self.count())
     }
     /// The recording that is open, if it's one of the user's own.
     pub fn open_recording(&self) -> Option<Recording> {
         let original = self.original.as_ref().filter(|_| self.phase == Phase::Ready)?;
         self.recordings.iter().find(|r| r.path == *original).cloned()
     }
+    /// Loudest moments left and right of what is being heard, from 0 to 1 and beyond.
+    pub fn meter(&self) -> [f32; 2] {
+        let mut sound = [0.0; 2_048];
+        if self.is_playing() {
+            self.now.mix.render(self.head().saturating_sub(1_024), &mut sound);
+        }
+        sound.chunks_exact(2).fold([0.0; 2], |peak, frame| [peak[0].max(frame[0].abs()), peak[1].max(frame[1].abs())])
+    }
 
     pub fn can(&self, command: Command) -> bool {
         use Command::*;
         let is_ready = self.phase == Phase::Ready;
         let is_recording = self.phase == Phase::Recording;
+        let now = &self.now;
         match command {
             Open | Help => !is_recording,
             Record => !matches!(self.phase, Phase::Opening(_)),
@@ -147,58 +241,73 @@ impl Sound {
             Redo => is_ready && !self.undone.is_empty(),
             Paste => is_ready && self.clipboard.is_some(),
             Play | SelectNone if is_recording => true,
-            RecordAtEnd | AddFile | AddFileAtEnd => is_ready,
-            Delete | Keep | Silence | Cut | Copy | Duplicate | SelectNone | ZoomToSelection => is_ready && self.selection.is_some(),
-            Export => is_ready && self.edit.count() > 0 && self.exporting.is_none(),
-            _ => is_ready && self.edit.count() > 0,
+            RecordAtEnd | RecordOnTop | AddFile | AddFileAtEnd | AddFileOnTop | NewTrack | Mute | Solo | Snap => is_ready,
+            TrackAbove => is_ready && now.mix.index(now.focus).is_some_and(|i| i > 0),
+            TrackBelow => is_ready && now.mix.index(now.focus).is_some_and(|i| i + 1 < now.mix.tracks.len()),
+            DeleteTrack => is_ready && now.mix.tracks.len() > 1,
+            Keep | Silence => is_ready && now.selection.is_some(),
+            Delete | DeleteOther | Cut | Copy | Duplicate | SelectNone | ZoomToSelection => is_ready && (now.selection.is_some() || !now.chosen.is_empty()),
+            MoveUp | MoveDown | NudgeBack | NudgeForward => is_ready && !now.chosen.is_empty(),
+            CloseGap => is_ready && now.mix.gap(now.focus, self.head()).is_some(),
+            Export => is_ready && self.count() > 0 && self.exporting.is_none(),
+            _ => is_ready && self.count() > 0,
         }
     }
 
     // Selecting and looking
 
-    fn select(&mut self, range: Option<Range<usize>>) {
-        if let Some(range) = &range
-            && !self.is_playing()
-            && !range.contains(&self.playhead)
-        {
-            self.playhead = range.start;
+    /// `lanes` are the tracks it's for; none leaves them as they are.
+    fn select(&mut self, range: Option<Range<usize>>, lanes: Option<Vec<u64>>) {
+        if let Some(range) = &range {
+            if !self.is_playing() && !range.contains(&self.now.playhead) {
+                self.now.playhead = range.start;
+            }
+            if let Some(lanes) = lanes.or_else(|| self.now.selection.is_none().then(|| self.now.tracks())) {
+                self.now.lanes = lanes;
+            }
         }
-        self.selection = range;
+        self.now.chosen.clear();
+        self.now.selection = range;
     }
 
     /// Selects what lies between two places, whichever comes first.
-    fn select_between(&mut self, a: usize, b: usize) {
-        let end = self.edit.count();
+    fn select_between(&mut self, a: usize, b: usize, lanes: Option<Vec<u64>>) {
+        let end = self.count();
         let (from, to) = (a.min(b).min(end), a.max(b).min(end));
-        self.select((from < to).then_some(from..to));
+        self.select((from < to).then_some(from..to), lanes);
     }
 
     fn extend(&mut self, frames: isize) {
         // The end nearer to where the last press left off moves; the other stays.
         let head = self.head();
-        let (fixed, moving) = match (&self.selection, self.anchor) {
+        let (fixed, moving) = match (&self.now.selection, self.anchor) {
             (Some(s), Some(anchor)) if anchor == s.start => (s.start, s.end),
             (Some(s), Some(anchor)) if anchor == s.end => (s.end, s.start),
             (Some(s), _) if frames > 0 => (s.start, s.end),
             (Some(s), _) => (s.end, s.start),
             (None, _) => (head, head),
         };
-        let end = moving.saturating_add_signed(frames).min(self.edit.count());
+        let end = moving.saturating_add_signed(frames).min(self.count());
         self.anchor = Some(fixed);
-        self.select_between(fixed, end);
+        self.select_between(fixed, end, None);
         self.reveal(end, 0.5);
     }
 
+    /// There is room past the end, to put things there.
     fn show(&mut self, from: isize, length: usize) {
-        let all = self.edit.count().max(1);
-        let length = length.max(CLOSEST).min(all);
-        let from = from.clamp(0, (all - length) as isize) as usize;
+        let all = self.count().max(1);
+        let length = length.clamp(CLOSEST, (all + all / 4).max(CLOSEST));
+        let last = (all + length / 2).saturating_sub(length);
+        let from = from.clamp(0, last as isize) as usize;
         self.visible = from..from + length;
+    }
+    fn shows_all(&self) -> bool {
+        self.visible == (0..self.count().max(CLOSEST))
     }
 
     fn zoom(&mut self, factor: f64, around: usize) {
         let share = (around as f64 - self.visible.start as f64) / self.visible.len() as f64;
-        let length = (self.visible.len() as f64 * factor).min(self.edit.count().max(1) as f64).max(CLOSEST as f64);
+        let length = (self.visible.len() as f64 * factor).min(self.count().max(CLOSEST) as f64 * 1.25).max(CLOSEST as f64);
         self.show(around as isize - (share * length) as isize, length as usize);
     }
 
@@ -216,33 +325,31 @@ impl Sound {
 
     // Changing
 
-    fn now(&self) -> Moment {
-        Moment { edit: self.edit.clone(), selection: self.selection.clone(), playhead: self.playhead }
-    }
-
     fn set(&mut self, moment: Moment) {
         self.notice = None;
-        let showed_all = self.visible.len() >= self.edit.count();
-        self.edit = moment.edit;
-        self.selection = moment.selection;
-        self.playhead = moment.playhead.min(self.edit.count());
-        let (from, length) = if showed_all { (0, self.edit.count()) } else { (self.visible.start as isize, self.visible.len()) };
+        let showed_all = self.shows_all();
+        self.now = moment;
+        self.now.tidy();
+        self.now.playhead = self.now.playhead.min(self.count());
+        let (from, length) = if showed_all { (0, self.count()) } else { (self.visible.start as isize, self.visible.len()) };
         self.show(from, length);
-        self.reveal(self.playhead, 0.5);
+        self.reveal(self.now.playhead, 0.5);
     }
 
-    fn begin(&mut self, new: SoundEdit, path: PathBuf) {
-        (self.opened, self.saved, self.edit) = (new.clone(), new.clone(), new);
+    fn begin(&mut self, sound: SoundEdit, path: PathBuf) {
         self.name = stem(&path);
+        let mix = Mix::new(sound, &self.name);
+        (self.opened, self.saved) = (mix.clone(), mix.clone());
+        self.now = Moment { focus: mix.tracks[0].id, mix, ..Default::default() };
         self.original = Some(path);
         self.done.clear();
         self.undone.clear();
-        (self.selection, self.playhead, self.notice) = (None, 0, None);
-        self.visible = 0..self.edit.count().max(1);
+        (self.before, self.notice) = (None, None);
+        self.visible = 0..self.count().max(CLOSEST);
     }
 
     fn stop(&mut self) -> bool {
-        self.playhead = self.head();
+        self.now.playhead = self.head();
         self.player.take().is_some()
     }
 }
@@ -252,30 +359,29 @@ pub struct Desk {
     sound: Mutex<Sound>,
 }
 
-type Then = Box<dyn FnOnce(&Desk, SoundEdit) + Send>;
-
 impl Desk {
     pub fn new(folder: PathBuf) -> Self {
         let sound = Sound {
             phase: Phase::Empty,
             name: String::new(),
-            edit: SoundEdit::default(),
-            playhead: 0,
-            selection: None,
+            now: Moment::default(),
             visible: 0..1,
             loops: false,
             speed: 1.0,
+            snaps: true,
             recordings: recordings_in(&folder),
             exporting: None,
+            adding: None,
             notice: None,
             shows_help: false,
             levels: vec![],
             recorded: 0.0,
-            records_into: None,
+            take: None,
             undone: vec![],
             done: vec![],
-            opened: SoundEdit::default(),
-            saved: SoundEdit::default(),
+            before: None,
+            opened: Mix::default(),
+            saved: Mix::default(),
             original: None,
             clipboard: None,
             anchor: None,
@@ -303,19 +409,27 @@ impl Desk {
     /// Does what a key or button asks for. Returns whether it could.
     pub fn perform(&'static self, command: Command) -> bool {
         use Command::*;
+        if self.look(|s| s.before.is_some() && s.phase == Phase::Ready) {
+            // Something is being dragged: Escape lets go of it, everything else waits.
+            if command == SelectNone {
+                self.give_up();
+            }
+            return true;
+        }
         if !self.look(|s| s.can(command)) {
             return false;
         }
-        let (phase, head, count, selection) = self.look(|s| (s.phase.clone(), s.head(), s.edit.count(), s.selection.clone()));
+        let (phase, head, count, selection) = self.look(|s| (s.phase.clone(), s.head(), s.count(), s.now.selection.clone()));
         let is_recording = phase == Phase::Recording;
-        let selected = selection.clone().unwrap_or_default();
         match command {
             Play | Record if is_recording => self.finish_recording(),
             Play => self.toggle(),
-            Record => self.record(false),
-            RecordAtEnd => self.record(true),
-            AddFile => self.pick_addition(false),
-            AddFileAtEnd => self.pick_addition(true),
+            Record => self.record(Spot::Here),
+            RecordAtEnd => self.record(Spot::End),
+            RecordOnTop => self.record(Spot::NewTrack),
+            AddFile => self.pick_addition(Spot::Here),
+            AddFileAtEnd => self.pick_addition(Spot::End),
+            AddFileOnTop => self.pick_addition(Spot::NewTrack),
             Back => self.seek(head.saturating_sub(RATE)),
             Forward => self.seek(head + RATE),
             BackABit => self.seek(head.saturating_sub(RATE / 10)),
@@ -328,46 +442,134 @@ impl Desk {
             }
             Slower => self.step_speed(false),
             Faster => self.step_speed(true),
-            SelectAll => self.with(|s| s.select_between(0, count)),
+            Snap => {
+                let snaps = self.with(|s| {
+                    s.snaps = !s.snaps;
+                    s.snaps
+                });
+                self.say(t(if snaps { "Clips snap to each other" } else { "Clips move freely" }));
+            }
+            SelectAll => self.with(|s| {
+                let all = s.now.mix.tracks.iter().map(|t| t.id).collect();
+                s.select_between(0, count, Some(all));
+            }),
             SelectNone if is_recording => self.cancel_recording(),
-            SelectNone => self.with(|s| s.select(None)),
-            SelectFrom => self.with(|s| s.select_between(head, selection.map_or(count, |s| s.end).max(head))),
-            SelectTo => self.with(|s| s.select_between(selection.map_or(0, |s| s.start).min(head), head)),
+            SelectNone => self.with(|s| s.select(None, None)),
+            SelectFrom => self.with(|s| s.select_between(head, selection.map_or(count, |s| s.end).max(head), None)),
+            SelectTo => self.with(|s| s.select_between(selection.map_or(0, |s| s.start).min(head), head, None)),
             ExtendBack => self.with(|s| s.extend(-(RATE as isize))),
             ExtendForward => self.with(|s| s.extend(RATE as isize)),
-            Delete => self.remove(selected),
-            Keep => self.change(|s| (s.edit.copy(selected), None, 0)),
-            Silence => self.change(|s| (s.edit.silencing(selected.clone()), Some(selected), s.playhead)),
-            Cut => {
-                self.copy(selected.clone());
-                self.remove(selected);
-            }
-            Copy => self.copy(selected),
-            Paste => {
-                // In place of the selection, or at the playhead if that has been moved out of it.
-                let place = selection.filter(|s| s.contains(&head)).unwrap_or(head..head);
-                if let Some(new) = self.look(|s| s.clipboard.clone()) {
-                    self.insert(new, place);
+            Split => {
+                let mut is_cut = false;
+                self.change(|m| {
+                    let (tracks, before) = (m.tracks(), m.mix.clone());
+                    match &m.selection {
+                        Some(range) => {
+                            m.mix.split(&tracks, range.start);
+                            m.mix.split(&tracks, range.end);
+                        }
+                        None => m.mix.split(&tracks, head),
+                    }
+                    is_cut = m.mix != before;
+                    if is_cut && m.selection.is_none() {
+                        // The second half, ready to be moved or deleted.
+                        let after = tracks.iter().filter_map(|t| m.mix.track(*t)?.clip_at(head)).map(|c| c.id).collect();
+                        m.pick(after);
+                    }
+                });
+                if !is_cut {
+                    self.say(t("There’s no clip to split here"));
                 }
             }
-            Duplicate => {
-                let end = selected.end;
-                self.change(|s| (s.edit.replacing(end..end, &s.edit.copy(selected.clone())), Some(end..end + selected.len()), end));
+            Delete => self.remove(false),
+            DeleteOther => self.remove(true),
+            Keep => self.change(|m| {
+                if let Some(range) = m.selection.take() {
+                    m.mix.crop(range);
+                    m.playhead = 0;
+                }
+            }),
+            Silence => self.change(|m| {
+                if let Some(range) = &m.selection {
+                    m.mix.silence(&m.lanes, range);
+                }
+            }),
+            CloseGap => self.change(|m| {
+                if let Some(gap) = m.mix.gap(m.focus, head) {
+                    m.playhead = gap.start;
+                    m.mix.remove(&[m.focus], gap, true);
+                }
+            }),
+            Cut => {
+                self.copy();
+                self.remove(false);
             }
-            FadeIn | FadeOut => {
-                // With nothing selected, the first or last second: what a fade is mostly wanted for.
-                let (length, rises) = (RATE.min(count), command == FadeIn);
-                let range = selection.clone().unwrap_or(if rises { 0..length } else { count - length..count });
-                self.change(|s| (s.edit.fading(range, rises), selection, s.playhead));
+            Copy => self.copy(),
+            Paste => {
+                if let Some(cutting) = self.look(|s| s.clipboard.clone()) {
+                    self.change(|m| {
+                        // In place of the selection, or at the playhead if that has been moved out of it.
+                        let place = m.selection.clone().filter(|s| s.contains(&head));
+                        put_in(m, &cutting, place, head);
+                    });
+                }
             }
+            Duplicate => self.change(|m| {
+                let (cutting, end, track) = match &m.selection {
+                    Some(range) => (m.mix.copy(&m.lanes, range.clone()), range.end, m.tracks().first().copied()),
+                    None => {
+                        let top = m.mix.tracks.iter().find(|t| t.clips().iter().any(|c| m.chosen.contains(&c.id))).map(|t| t.id);
+                        (m.mix.copy_clips(&m.chosen), m.mix.span(&m.chosen).map_or(0, |s| s.end), top)
+                    }
+                };
+                m.focus = track.unwrap_or(m.focus);
+                put_in(m, &cutting, None, end);
+            }),
+            FadeIn | FadeOut => self.fade(if command == FadeIn { Edge::Start } else { Edge::End }),
             Louder => self.amplify(gain(2.0)),
             Quieter => self.amplify(gain(-2.0)),
-            Normalise => self.amplify(self.look(|s| s.edit.gain_to_normalise(s.target()))),
+            Normalise => self.amplify(self.look(|s| match &s.now.selection {
+                Some(range) => s.now.mix.gain_to_normalise(&s.now.lanes, range),
+                None => s.now.mix.gain_to_normalise_clips(&s.now.meant()),
+            })),
             ShortenPauses => self.shorten_pauses(),
+            MoveUp => self.change(|m| {
+                let chosen = m.chosen.clone();
+                m.mix.move_clips(&chosen, 0, -1);
+                m.pick(chosen);
+            }),
+            MoveDown => self.change(|m| {
+                let chosen = m.chosen.clone();
+                // Past the last track, a new one.
+                if m.mix.tracks.last().is_some_and(|t| t.clips().iter().any(|c| chosen.contains(&c.id))) {
+                    m.mix.add_track(None);
+                }
+                m.mix.move_clips(&chosen, 0, 1);
+                m.pick(chosen);
+            }),
+            NudgeBack => self.change(|m| m.mix.move_clips(&m.chosen, -(RATE as isize / 10), 0)),
+            NudgeForward => self.change(|m| m.mix.move_clips(&m.chosen, RATE as isize / 10, 0)),
+            NewTrack => self.change(|m| {
+                m.focus = m.mix.add_track(Some(m.focus));
+                (m.selection, m.chosen) = Default::default();
+            }),
+            DeleteTrack => {
+                let track = self.look(|s| s.now.focus);
+                self.delete_track(track);
+            }
+            TrackAbove | TrackBelow => self.with(|s| {
+                let place = s.now.mix.index(s.now.focus).unwrap_or(0);
+                let next = if command == TrackAbove { place.saturating_sub(1) } else { place + 1 };
+                if let Some(track) = s.now.mix.tracks.get(next) {
+                    s.now.focus = track.id;
+                }
+            }),
+            Mute => self.mute(self.look(|s| s.now.focus)),
+            Solo => self.solo(self.look(|s| s.now.focus)),
             Undo | Redo => {
                 self.with(|s| {
                     s.stop();
-                    let now = s.now();
+                    let now = s.now.clone();
                     let (from, to) = if command == Undo { (&mut s.done, &mut s.undone) } else { (&mut s.undone, &mut s.done) };
                     if let Some(moment) = from.pop() {
                         to.push(now);
@@ -377,10 +579,12 @@ impl Desk {
             }
             ZoomIn => self.with(|s| s.zoom(0.5, s.zoom_centre())),
             ZoomOut => self.with(|s| s.zoom(2.0, s.zoom_centre())),
-            ZoomToSelection => {
-                let margin = selected.len() / 20;
-                self.with(|s| s.show(selected.start as isize - margin as isize, selected.len() + 2 * margin));
-            }
+            ZoomToSelection => self.with(|s| {
+                if let Some(range) = s.now.selection.clone().or_else(|| s.now.mix.span(&s.now.chosen)) {
+                    let margin = range.len() / 20;
+                    s.show(range.start as isize - margin as isize, range.len() + 2 * margin);
+                }
+            }),
             ZoomToFit => self.with(|s| s.show(0, count)),
             Open => go(|| {
                 if let Some(path) = dialogs::pick_one_media() {
@@ -403,61 +607,94 @@ impl Desk {
         }
         go(move || {
             if self.settle() {
-                let from = path.clone();
-                self.load(path, Box::new(move |desk, sound| {
-                    desk.with(|s| s.begin(sound, from));
-                    if plays {
-                        app().desk.play();
-                    }
-                }));
+                self.read_new(path, plays);
             }
         });
     }
 
-    fn pick_addition(&'static self, at_end: bool) {
+    fn read_new(&'static self, path: PathBuf, plays: bool) {
+        if let Some(sound) = self.load(&path, false) {
+            self.with(|s| s.begin(sound, path));
+            if plays {
+                self.play();
+            }
+        }
+    }
+
+    /// Files dropped on the page: layers for the sound that is open, or a new one.
+    pub fn take_in(&'static self, files: Vec<PathBuf>) {
+        let phase = self.look(|s| s.phase.clone());
+        if matches!(phase, Phase::Recording | Phase::Opening(_)) {
+            return;
+        }
+        go(move || {
+            for (i, file) in files.into_iter().enumerate() {
+                if i == 0 && phase == Phase::Empty { self.read_new(file, false) } else { self.read_more(&file, &Spot::NewTrack) }
+            }
+        });
+    }
+
+    fn pick_addition(&'static self, spot: Spot) {
         go(move || {
             if let Some(path) = dialogs::pick_one_media() {
-                self.add(path, at_end);
+                self.read_more(&path, &spot);
             }
         });
     }
 
-    /// Joins another file to the sound.
-    pub fn add(&'static self, path: PathBuf, at_end: bool) {
+    #[cfg_attr(not(feature = "trial"), expect(dead_code, reason = "only trials use it"))]
+    /// Adds another file to the sound.
+    pub fn add(&'static self, path: PathBuf, spot: Spot) {
+        go(move || self.read_more(&path, &spot));
+    }
+
+    fn read_more(&'static self, path: &Path, spot: &Spot) {
         if self.look(|s| s.phase != Phase::Ready) {
             return;
         }
-        self.pause();
-        let place = self.look(|s| if at_end { s.edit.count() } else { s.playhead });
-        go(move || self.load(path, Box::new(move |_, sound| app().desk.insert(sound, place..place))));
+        if let Some(sound) = self.load(path, true)
+            && self.look(|s| s.phase == Phase::Ready)
+        {
+            let at = self.look(Sound::head);
+            self.put(&Cutting::new(sound, &stem(path)), spot, at, None);
+        }
     }
 
-    /// Reads a file on this thread.
-    fn load(&self, path: PathBuf, then: Then) {
+    /// Reads a file on this thread. The sound that is open stays usable when it `adds` to that.
+    fn load(&self, path: &Path, adds: bool) -> Option<SoundEdit> {
         let cancel = Cancel::default();
         let before = self.with(|s| {
-            s.stop();
             std::mem::replace(&mut s.opening, cancel.clone()).cancel();
+            if adds {
+                s.adding = Some(0.0);
+                return Phase::Ready;
+            }
+            s.stop();
             s.phase = Phase::Opening(0.0);
             if s.original.is_none() { Phase::Empty } else { Phase::Ready }
         });
-        let result = media::sound(&path, &cancel, &mut |share| {
+        let result = media::sound(path, &cancel, &mut |share| {
             let share = (share * 50.0).floor() / 50.0;
-            if !cancel.is_cancelled() && self.look(|s| matches!(s.phase, Phase::Opening(old) if old < share)) {
-                self.with(|s| s.phase = Phase::Opening(share));
+            let old = self.look(|s| if adds { s.adding } else if let Phase::Opening(old) = s.phase { Some(old) } else { None });
+            if !cancel.is_cancelled() && old.is_some_and(|old| old < share) {
+                self.with(|s| if adds { s.adding = Some(share) } else { s.phase = Phase::Opening(share) });
             }
         });
         if cancel.is_cancelled() {
-            return;
+            return None;
         }
-        match result {
-            Ok(sound) => {
-                self.with(|s| s.phase = Phase::Ready);
-                then(self, SoundEdit::new(Arc::new(sound)));
+        self.with(|s| {
+            if adds {
+                s.adding = None;
+            } else {
+                s.phase = if result.is_ok() { Phase::Ready } else { before };
             }
+        });
+        match result {
+            Ok(sound) => Some(SoundEdit::new(Arc::new(sound))),
             Err(error) => {
-                self.with(|s| s.phase = before);
                 app().alert(describe(&error));
+                None
             }
         }
     }
@@ -465,7 +702,9 @@ impl Desk {
     pub fn cancel_opening(&self) {
         self.with(|s| {
             s.opening.cancel();
-            s.phase = if s.original.is_none() { Phase::Empty } else { Phase::Ready };
+            if s.adding.take().is_none() {
+                s.phase = if s.original.is_none() { Phase::Empty } else { Phase::Ready };
+            }
         });
     }
 
@@ -480,10 +719,11 @@ impl Desk {
 
     pub fn forget(&self) {
         let recording = self.with(|s| {
+            s.plays += 1;
             s.stop();
             s.opening.cancel();
-            (s.edit, s.saved, s.opened) = Default::default();
-            (s.original, s.selection, s.phase) = (None, None, Phase::Empty);
+            (s.now, s.saved, s.opened) = Default::default();
+            (s.original, s.phase, s.before, s.adding, s.take) = (None, Phase::Empty, None, None, None);
             s.done.clear();
             s.undone.clear();
             s.recording.take()
@@ -523,17 +763,18 @@ impl Desk {
             return;
         }
         let tune = self.with(|s| {
-            if s.phase != Phase::Ready || s.edit.count() == 0 {
+            if s.phase != Phase::Ready || s.count() == 0 {
                 return None;
             }
             s.stop();
             // From outside the selection it plays on to the end.
-            let range = s.selection.clone().filter(|r| r.contains(&s.playhead)).unwrap_or(0..s.edit.count());
-            if s.playhead >= range.end {
-                s.playhead = range.start;
+            let head = s.now.playhead;
+            let range = s.now.selection.clone().filter(|r| r.contains(&head)).unwrap_or(0..s.count());
+            if head >= range.end {
+                s.now.playhead = range.start;
             }
             s.plays += 1;
-            Some((Tune { edit: s.edit.clone(), start: s.playhead, range, loops: s.loops, speed: s.speed }, s.plays))
+            Some((Tune { mix: Arc::new(s.now.mix.clone()), start: s.now.playhead, range, loops: s.loops, speed: s.speed }, s.plays))
         });
         let Some((tune, run)) = tune else { return };
         // Opening the speakers may take a moment, so the state isn't held meanwhile.
@@ -555,7 +796,7 @@ impl Desk {
 
     /// Starts again from the same place after something changed.
     fn go_on(&'static self) {
-        if self.look(Sound::is_playing) {
+        if self.look(|s| s.is_playing() && s.phase == Phase::Ready) {
             self.play();
         }
     }
@@ -564,38 +805,52 @@ impl Desk {
         if self.look(|s| s.plays != run) {
             return;
         }
+        if self.look(|s| s.phase == Phase::Recording) {
+            // The other tracks are over; the recording goes on.
+            return self.with(|s| s.player = None);
+        }
         if ended == Ended::Interrupted {
             return self.go_on();
         }
         self.with(|s| {
             let last = s.head().saturating_sub(1);
             s.stop();
-            s.playhead = s.selection.clone().filter(|r| r.contains(&last)).map_or(s.edit.count(), |r| r.start);
+            s.now.playhead = s.now.selection.clone().filter(|r| r.contains(&last)).map_or(s.count(), |r| r.start);
         });
     }
 
     /// Keeps the place being heard in view; for every frame on screen while playing.
     pub fn follow(&self) {
-        let is_out = self.look(|s| s.is_playing() && !s.visible.contains(&s.head()) && s.head() < s.edit.count());
+        let is_out = self.look(|s| {
+            let (head, moves) = (s.head(), s.is_playing() || s.phase == Phase::Recording);
+            moves && (s.before.is_none() || s.phase == Phase::Recording) && !s.visible.contains(&head) && (head < s.count() || s.phase == Phase::Recording)
+        });
         if is_out {
-            self.with(|s| s.reveal(s.head(), 0.05));
+            self.with(|s| {
+                let (head, length) = (s.head(), s.visible.len());
+                let from = head.saturating_sub(length / 20);
+                s.visible = from..from + length;
+            });
         }
     }
 
     pub fn seek(&'static self, frame: usize) {
         let goes_on = self.with(|s| {
             let was_playing = s.stop();
-            s.playhead = frame.min(s.edit.count());
-            s.reveal(s.playhead, 0.5);
-            was_playing && s.playhead < s.edit.count()
+            s.now.playhead = frame.min(s.count());
+            s.reveal(s.now.playhead, 0.5);
+            was_playing && s.now.playhead < s.count()
         });
         if goes_on {
             self.play();
         }
     }
-    /// A click on the wave.
-    pub fn go_to(&'static self, frame: usize) {
-        self.with(|s| s.selection = None);
+    /// A click on a track.
+    pub fn go_to(&'static self, frame: usize, track: Option<u64>) {
+        self.with(|s| {
+            s.select(None, None);
+            s.now.focus = track.unwrap_or(s.now.focus);
+        });
         self.seek(frame);
     }
 
@@ -613,14 +868,39 @@ impl Desk {
 
     // From the pointer
 
-    pub fn select_between(&self, a: usize, b: usize) {
-        self.with(|s| s.select_between(a, b));
-    }
-    pub fn select_phrase(&self, frame: usize) {
+    pub fn select_between(&self, a: usize, b: usize, lanes: Option<Vec<u64>>) {
         self.with(|s| {
-            let phrase = s.edit.phrase(frame.min(s.edit.count().saturating_sub(1)));
-            s.select((!phrase.is_empty()).then_some(phrase));
+            if let Some(first) = lanes.as_ref().and_then(|l| l.first()) {
+                s.now.focus = *first;
+            }
+            s.select_between(a, b, lanes);
         });
+    }
+    pub fn select_phrase(&self, track: u64, frame: usize) {
+        self.with(|s| {
+            if let Some(phrase) = s.now.mix.phrase(track, frame) {
+                s.now.focus = track;
+                s.select(Some(phrase), Some(vec![track]));
+            }
+        });
+    }
+    /// Picks a clip; `adds` puts it with those picked already, or takes it out again.
+    pub fn choose(&self, clip: u64, adds: bool) {
+        self.with(|s| {
+            let mut chosen = if adds { s.now.chosen.clone() } else { BTreeSet::new() };
+            if !(chosen.remove(&clip)) {
+                chosen.insert(clip);
+            }
+            s.now.pick(chosen);
+            if let Some((track, _)) = s.now.mix.clip(clip) {
+                s.now.focus = track.id;
+            }
+        });
+    }
+    pub fn focus(&self, track: u64) {
+        if self.look(|s| s.now.focus != track) {
+            self.with(|s| s.now.focus = track);
+        }
     }
     pub fn scroll(&self, frames: isize) {
         self.with(|s| s.show(s.visible.start as isize + frames, s.visible.len()));
@@ -629,17 +909,186 @@ impl Desk {
         self.with(|s| s.zoom(factor, around));
     }
 
+    /// Begins something that changes with every move of the pointer, and is one step to undo.
+    pub fn grab(&self) {
+        self.with(|s| s.before = Some(s.now.clone()));
+    }
+    pub fn holds(&self) -> bool {
+        self.look(|s| s.before.is_some())
+    }
+    /// Shows how it would be. `make` starts from how it was when grabbed, so that nothing on the way is damaged.
+    pub fn drag(&self, make: impl FnOnce(&mut Moment)) {
+        self.with(|s| {
+            let Some(mut moment) = s.before.clone() else { return };
+            moment.playhead = s.now.playhead;
+            make(&mut moment);
+            s.now = moment;
+            if let Some(player) = &s.player {
+                player.change(Arc::new(s.now.mix.clone()));
+            }
+        });
+    }
+    /// Carries the clips that are picked, or copies of them. Below the last track they get a new one. Returns the place
+    /// they snapped to.
+    pub fn drag_clips(&self, by: isize, lanes: isize, copies: bool, reach: usize) -> Option<usize> {
+        let mut mark = None;
+        let snaps = self.look(|s| s.snaps);
+        self.drag(|m| {
+            let Some(span) = m.mix.span(&m.chosen) else { return };
+            let mut by = by.max(-(span.start as isize));
+            if snaps {
+                let marks = m.marks(if copies { &NO_CLIPS } else { &m.chosen });
+                let edges = [span.start.saturating_add_signed(by), span.end.saturating_add_signed(by)];
+                if let Some((more, place)) = snap(&edges, &marks, reach) {
+                    by += more;
+                    mark = Some(place);
+                }
+            }
+            let last = m.mix.tracks.iter().rposition(|t| t.clips().iter().any(|c| m.chosen.contains(&c.id))).unwrap_or(0);
+            if last as isize + lanes >= m.mix.tracks.len() as isize {
+                m.mix.add_track(None);
+            }
+            if copies {
+                m.chosen = m.mix.move_copies(&m.chosen, by, lanes);
+            } else {
+                m.mix.move_clips(&m.chosen, by, lanes);
+            }
+            let chosen = m.chosen.clone();
+            m.pick(chosen);
+        });
+        mark
+    }
+    /// Pulls an end of a clip to `to`. Returns the place it snapped to.
+    pub fn drag_edge(&self, clip: u64, edge: Edge, to: usize, reach: usize) -> Option<usize> {
+        let mut mark = None;
+        let snaps = self.look(|s| s.snaps);
+        self.drag(|m| {
+            let found = if snaps { snap(&[to], &m.marks(&[clip].into()), reach) } else { None };
+            mark = found.map(|(_, place)| place);
+            m.mix.trim(clip, edge, mark.unwrap_or(to));
+        });
+        mark
+    }
+    pub fn drag_fade(&self, clip: u64, edge: Edge, length: usize) {
+        self.drag(|m| m.mix.fade(clip, edge, length));
+    }
+    /// `frame`, or an edge of a clip or the playhead when that's within `reach`.
+    pub fn snapped(&self, frame: usize, reach: usize) -> usize {
+        self.look(|s| {
+            let found = if s.snaps { snap(&[frame], &s.now.marks(&NO_CLIPS), reach) } else { None };
+            found.map_or(frame, |(_, place)| place)
+        })
+    }
+
+    pub fn release(&'static self) {
+        let is_other_length = self.with(|s| {
+            let Some(before) = s.before.take() else { return false };
+            if before.mix == s.now.mix {
+                return false;
+            }
+            let (old, was_all) = (before.mix.count(), s.visible == (0..before.mix.count().max(CLOSEST)));
+            s.done.push(before);
+            s.undone.clear();
+            s.now.tidy();
+            if was_all {
+                s.show(0, s.count());
+            }
+            old != s.count()
+        });
+        if is_other_length {
+            self.go_on();
+        }
+    }
+    pub fn give_up(&self) {
+        self.with(|s| {
+            if let Some(before) = s.before.take() {
+                s.now = Moment { playhead: s.now.playhead, ..before };
+                if let Some(player) = &s.player {
+                    player.change(Arc::new(s.now.mix.clone()));
+                }
+            }
+        });
+    }
+
+    // Tracks
+
+    /// Changes how a track sounds, without interrupting what is playing.
+    fn change_track(&'static self, track: u64, make: impl FnOnce(&mut Track)) {
+        let is_dragged = self.holds();
+        if !is_dragged {
+            self.grab();
+        }
+        self.drag(|m| {
+            m.focus = track;
+            if let Some(track) = m.mix.track_mut(track) {
+                make(track);
+            }
+        });
+        if !is_dragged {
+            self.release();
+        }
+    }
+    pub fn mute(&'static self, track: u64) {
+        self.change_track(track, |t| t.is_muted = !t.is_muted);
+    }
+    pub fn solo(&'static self, track: u64) {
+        self.change_track(track, |t| t.is_solo = !t.is_solo);
+    }
+    /// While a slider is held, `grab` comes before and `release` after.
+    pub fn set_gain(&'static self, track: u64, gain: f32) {
+        self.change_track(track, |t| t.gain = gain);
+    }
+    pub fn set_pan(&'static self, track: u64, pan: f32) {
+        self.change_track(track, |t| t.pan = pan);
+    }
+    pub fn ask_to_rename_track(&'static self, track: u64) {
+        let Some(name) = self.look(|s| track_name(&s.now.mix, track)) else { return };
+        Question::field(t("Name this track"), name).ask(move |answer| {
+            if answer.button == 0 {
+                self.change_track(track, |t| t.name = answer.text.trim().into());
+            }
+        });
+    }
+    pub fn delete_track(&'static self, track: u64) {
+        self.change(|m| {
+            if m.mix.tracks.len() > 1
+                && let Some(place) = m.mix.index(track)
+            {
+                m.mix.tracks.remove(place);
+                m.focus = m.mix.tracks[place.min(m.mix.tracks.len() - 1)].id;
+            }
+        });
+    }
+    pub fn duplicate_track(&'static self, track: u64) {
+        self.change(|m| {
+            if let Some(place) = m.mix.index(track) {
+                let twin = m.mix.tracks[place].copied();
+                m.focus = twin.id;
+                m.mix.tracks.insert(place + 1, twin);
+            }
+        });
+    }
+    pub fn move_track(&'static self, track: u64, by: isize) {
+        self.change(|m| {
+            if let Some(place) = m.mix.index(track) {
+                let last = m.mix.tracks.len() - 1;
+                let moved = m.mix.tracks.remove(place);
+                m.mix.tracks.insert(place.saturating_add_signed(by).min(last), moved);
+            }
+        });
+    }
+
     // Editing
 
-    /// `make` returns the new sound, what is selected in it, and where the playhead goes.
-    fn change(&'static self, make: impl FnOnce(&Sound) -> (SoundEdit, Option<Range<usize>>, usize)) {
+    fn change(&'static self, make: impl FnOnce(&mut Moment)) {
         let goes_on = self.with(|s| {
             let was_playing = s.stop();
-            let (edit, selection, playhead) = make(s);
-            if edit != s.edit {
-                s.done.push(s.now());
+            let mut new = s.now.clone();
+            make(&mut new);
+            if new.mix != s.now.mix {
+                s.done.push(s.now.clone());
                 s.undone.clear();
-                s.set(Moment { edit, selection, playhead });
+                s.set(new);
             }
             was_playing
         });
@@ -648,45 +1097,103 @@ impl Desk {
         }
     }
 
-    fn remove(&'static self, range: Range<usize>) {
-        self.change(|s| (s.edit.removing(range.clone()), None, range.start));
+    /// A stretch of time closes up; clips leave their place empty. Or the `other` way round.
+    fn remove(&'static self, other: bool) {
+        self.change(|m| match m.selection.take() {
+            Some(range) => {
+                m.mix.remove(&m.lanes, range.clone(), !other);
+                m.playhead = range.start;
+            }
+            None => {
+                m.playhead = m.mix.span(&m.chosen).map_or(m.playhead, |s| s.start);
+                m.mix.remove_clips(&m.chosen, other);
+                m.chosen.clear();
+            }
+        });
     }
-    fn copy(&'static self, range: Range<usize>) {
-        let length = range.len();
-        self.with(|s| s.clipboard = Some(s.edit.copy(range)));
+    fn copy(&'static self) {
+        let length = self.with(|s| {
+            let cutting = match &s.now.selection {
+                Some(range) => s.now.mix.copy(&s.now.lanes, range.clone()),
+                None => s.now.mix.copy_clips(&s.now.chosen),
+            };
+            let length = cutting.length;
+            s.clipboard = Some(cutting);
+            length
+        });
         self.say(tf("Copied %@", &[&clock(length, 1)]));
     }
-    /// Puts sound in place of `place` and selects it, ready to be heard.
-    fn insert(&'static self, new: SoundEdit, place: Range<usize>) {
+
+    /// Puts new sound in and picks it, ready to be heard.
+    fn put(&'static self, cutting: &Cutting, spot: &Spot, at: usize, replaces: Option<Range<usize>>) {
         self.pause();
-        let from = place.start;
-        self.change(|s| (s.edit.replacing(place, &new), Some(from..from + new.count()), from));
+        self.change(|m| match spot {
+            Spot::Here => put_in(m, cutting, replaces, at),
+            Spot::End => {
+                let end = m.mix.track(m.focus).map_or(0, Track::end);
+                put_in(m, cutting, None, end);
+            }
+            Spot::NewTrack => {
+                m.focus = m.mix.add_track(None);
+                put_in(m, cutting, None, at);
+            }
+        });
+    }
+
+    fn fade(&'static self, edge: Edge) {
+        self.change(|m| {
+            if let Some(range) = &m.selection {
+                return m.mix.ramp(&m.lanes, range, edge == Edge::Start);
+            }
+            let ids = if m.chosen.is_empty() {
+                // The start or end of the track: what a fade is mostly wanted for.
+                let clips = m.mix.track(m.focus).map_or(&[][..], Track::clips);
+                let clip = if edge == Edge::Start { clips.first() } else { clips.last() };
+                clip.map(|c| c.id).into_iter().collect()
+            } else {
+                m.chosen.clone()
+            };
+            for id in ids {
+                let Some((_, clip)) = m.mix.clip(id) else { continue };
+                // A second time takes it away.
+                let is_faded = if edge == Edge::Start { clip.fade_in } else { clip.fade_out } > 0;
+                let length = if is_faded { 0 } else { FADE.min(clip.len() / 2) };
+                m.mix.fade(id, edge, length);
+            }
+        });
     }
 
     fn amplify(&'static self, gain: f32) {
         if (gain - 1.0).abs() <= 0.01 {
             return self.say(t("The volume is right already"));
         }
-        self.change(|s| (s.edit.amplifying(s.target(), gain), s.selection.clone(), s.playhead));
-        let decibels = 20.0 * gain.log10();
-        let sign = if decibels > 0.0 { "+" } else { "−" };
-        self.say(format!("{sign}{} {}", decimal(f64::from(decibels.abs()), 1), t("dB")));
+        self.change(|m| match &m.selection {
+            Some(range) => m.mix.amplify(&m.lanes, range, gain),
+            None => {
+                let meant = m.meant();
+                m.mix.change_clips(&meant, |c: &mut Clip| c.gain *= gain);
+            }
+        });
+        self.say(decibels(gain));
     }
 
     fn shorten_pauses(&'static self) {
-        let (old, range, is_part) = self.look(|s| (s.edit.clone(), s.target(), s.selection.is_some()));
+        let old = self.look(|s| s.now.clone());
         go(move || {
-            let short = old.copy(range.clone()).shortening_pauses();
+            let mut new = old.clone();
+            let range = old.selection.clone().or_else(|| old.mix.span(&old.chosen)).unwrap_or(0..old.mix.count());
+            let saved = new.mix.shorten_pauses(&old.tracks(), &range);
             // Something else may have been changed meanwhile.
-            if self.look(|s| s.edit != old) {
+            if self.look(|s| s.now.mix != old.mix) {
                 return;
             }
-            let saved = range.len() - short.count();
             if saved == 0 {
                 return self.say(t("No long pauses here"));
             }
-            let selection = is_part.then(|| range.start..range.start + short.count());
-            self.change(|s| (s.edit.replacing(range, &short), selection, s.playhead));
+            self.change(|m| {
+                m.mix = new.mix;
+                m.selection = m.selection.take().map(|s| s.start..s.end.saturating_sub(saved).max(s.start));
+            });
             self.say(tf("%@ of pauses cut", &[&clock(saved, 1)]));
         });
     }
@@ -707,8 +1214,8 @@ impl Desk {
 
     // Recording
 
-    /// Records over the selection, or adds at the playhead or the end.
-    pub fn record(&'static self, at_end: bool) {
+    /// Records over the selection, or adds at the playhead or the end, or on top of the rest while that plays.
+    pub fn record(&'static self, spot: Spot) {
         if trial::microphone().is_none() && !app().look(|v| v.can_hear) {
             return crate::sys::on_main(crate::sys::ask_to_hear);
         }
@@ -720,9 +1227,22 @@ impl Desk {
             if !matches!(s.phase, Phase::Empty | Phase::Ready) {
                 return false;
             }
-            let end = s.edit.count();
-            let place = if at_end { end..end } else { s.selection.clone().unwrap_or(s.playhead..s.playhead) };
-            s.records_into = (s.phase == Phase::Ready).then_some(place);
+            s.take = (s.phase == Phase::Ready).then(|| {
+                let replaced = s.now.selection.clone().filter(|_| spot == Spot::Here);
+                let at = match (&spot, &replaced) {
+                    (Spot::End, _) => s.now.mix.track(s.now.focus).map_or(0, Track::end),
+                    (_, Some(range)) => range.start,
+                    _ => s.now.playhead,
+                };
+                if spot == Spot::NewTrack {
+                    // Only for show: the real one is made when there is something to put on it.
+                    s.before = Some(s.now.clone());
+                    s.now.focus = s.now.mix.add_track(None);
+                    s.select(None, None);
+                }
+                let track = replaced.as_ref().and_then(|_| s.now.lanes.first().copied()).unwrap_or(s.now.focus);
+                Take { spot, track, at, replaces: replaced.map_or(0, |r| r.len()), lead: 0 }
+            });
             (s.phase, s.recorded) = (Phase::Recording, 0.0);
             s.levels.clear();
             true
@@ -740,7 +1260,10 @@ impl Desk {
                         if s.phase == Phase::Recording && s.recording.is_none() { s.recording = Some(recording); None } else { Some(recording) }
                     });
                     match unwanted {
-                        None => self.watch_level(),
+                        None => {
+                            self.play_along();
+                            self.watch_level();
+                        }
                         Some(recording) => {
                             let path = recording.path.clone();
                             drop(recording);
@@ -749,28 +1272,52 @@ impl Desk {
                     }
                 }
                 Err(error) => {
-                    self.with(|s| s.phase = if s.records_into.is_none() { Phase::Empty } else { Phase::Ready });
+                    self.with(Sound::end_take);
                     app().alert(error);
                 }
             }
         });
     }
 
-    fn watch_level(&self) {
+    /// Plays the other tracks while recording on top of them.
+    fn play_along(&'static self) {
+        let tune = self.with(|s| {
+            let take = s.take.as_ref().filter(|t| t.spot == Spot::NewTrack && t.at < s.count())?;
+            let (mix, start, range) = (Arc::new(s.now.mix.clone()), take.at, 0..s.count());
+            s.plays += 1;
+            Some((Tune { mix, start, range, loops: false, speed: 1.0 }, s.plays))
+        });
+        let Some((tune, run)) = tune else { return };
+        if let Ok(player) = Player::play(tune, move |ended| self.ended(run, ended)) {
+            self.with(|s| {
+                if s.plays == run && s.phase == Phase::Recording {
+                    let recorded = s.recording.as_ref().map_or(0.0, SoundRecording::seconds);
+                    if let Some(take) = &mut s.take {
+                        take.lead = (recorded * RATE as f64) as usize;
+                    }
+                    s.player = Some(player);
+                }
+            });
+        }
+    }
+
+    fn watch_level(&'static self) {
         loop {
+            if self.look(|s| s.recording.as_ref().is_some_and(SoundRecording::is_broken)) {
+                app().alert(t("The recording stopped: the microphone or the disk is gone. What was recorded until then is kept."));
+                return self.finish_recording();
+            }
             let goes_on = self.with(|s| {
                 let Some(recording) = &s.recording else { return false };
                 let level = ((recording.decibels() + 60.0) / 55.0).clamp(0.0, 1.0);
                 s.recorded = recording.seconds();
                 s.levels.push(level);
-                if s.levels.len() > 600 {
-                    s.levels.drain(..200);
-                }
                 true
             });
             if !goes_on {
                 return;
             }
+            self.follow();
             sleep(Duration::from_millis(50));
         }
     }
@@ -782,26 +1329,23 @@ impl Desk {
                 app().alert(tf("The recording couldn’t be saved: %@", &[&error]));
             }
             self.find_recordings();
-            let place = self.with(|s| {
-                s.phase = if s.records_into.is_none() { Phase::Empty } else { Phase::Ready };
-                s.records_into.take()
-            });
+            let take = self.with(Sound::end_take);
             if recording.seconds() == 0.0 {
                 return;
             }
-            let path = recording.path.clone();
-            let from = path.clone();
-            self.load(path, Box::new(move |desk, sound| match place {
-                Some(place) => app().desk.insert(sound, place),
-                None => desk.with(|s| s.begin(sound, from)),
-            }));
+            let Some(take) = take else { return self.read_new(recording.path.clone(), false) };
+            if let Some(sound) = self.load(&recording.path, true) {
+                let replaces = (take.replaces > 0).then(|| take.at..take.at + take.replaces);
+                let cutting = Cutting::new(sound, &stem(&recording.path)).without_lead(take.lead);
+                self.put(&cutting, &take.spot, take.at, replaces);
+            }
         });
     }
 
     /// Leaves everything as it was. The failed take goes to the Trash.
     pub fn cancel_recording(&'static self) {
         let recording = self.with(|s| {
-            s.phase = if s.records_into.take().is_none() { Phase::Empty } else { Phase::Ready };
+            s.end_take();
             s.recording.take()
         });
         go(move || {
@@ -853,7 +1397,7 @@ impl Desk {
 
     /// Asks as what and where to, then saves the selection or everything. Returns whether it was saved.
     pub fn export(&self) -> bool {
-        let (name, is_part) = self.look(|s| (s.name.clone(), s.selection.is_some()));
+        let (name, is_part) = self.look(|s| (s.name.clone(), s.now.selection.is_some()));
         let formats = Format::available();
         let mut buttons: Vec<_> = formats.iter().map(|f| Button::row(f.extension().to_uppercase(), about(*f))).collect();
         buttons.push(Button::cancel());
@@ -864,11 +1408,13 @@ impl Desk {
     }
 
     pub fn export_to(&self, path: &Path, format: Format) -> bool {
-        let (edit, target, is_all) = self.with(|s| {
+        let (mix, target, is_all) = self.with(|s| {
             s.exporting = Some(0.0);
-            (s.edit.clone(), s.target(), s.selection.is_none())
+            (s.now.mix.clone(), s.target(), s.now.selection.is_none())
         });
-        let result = writer::write(&edit.copy(target), path, format, &Cancel::default(), &mut |share| {
+        let mut part = mix.clone();
+        part.crop(target);
+        let result = writer::write(&part, path, format, &Cancel::default(), &mut |share| {
             let share = (share * 50.0).floor() / 50.0;
             if self.look(|s| s.exporting.is_some_and(|old| old < share)) {
                 self.with(|s| s.exporting = Some(share));
@@ -877,7 +1423,7 @@ impl Desk {
         self.with(|s| {
             s.exporting = None;
             if is_all && result.is_ok() {
-                s.saved = edit;
+                s.saved = mix;
             }
         });
         match result {
@@ -891,8 +1437,10 @@ impl Desk {
     fn transcribe(&'static self) {
         self.pause();
         let (original, part, name) = self.look(|s| {
-            let is_whole = s.selection.is_none() && s.edit == s.opened;
-            (s.original.clone().filter(|_| is_whole), s.edit.copy(s.target()), s.name.clone())
+            let is_whole = s.now.selection.is_none() && s.now.mix == s.opened;
+            let mut part = s.now.mix.clone();
+            part.crop(s.target());
+            (s.original.clone().filter(|_| is_whole), part, s.name.clone())
         });
         go(move || {
             if let Some(original) = original {
@@ -911,6 +1459,46 @@ impl Desk {
             }
         });
     }
+}
+
+impl Sound {
+    /// Back from recording to how things were. Returns where the take was to go.
+    fn end_take(&mut self) -> Option<Take> {
+        self.plays += 1;
+        self.player = None;
+        if let Some(before) = self.before.take() {
+            self.now = before;
+        }
+        self.phase = if self.take.is_none() { Phase::Empty } else { Phase::Ready };
+        self.take.take()
+    }
+}
+
+/// Puts a cutting on the focused track, in place of `replaced` or at `at`, and picks it.
+fn put_in(m: &mut Moment, cutting: &Cutting, replaced: Option<Range<usize>>, at: usize) {
+    if let Some(range) = &replaced {
+        let lanes = m.tracks();
+        m.focus = lanes.first().copied().unwrap_or(m.focus);
+        m.mix.remove(&lanes, range.clone(), true);
+    }
+    let at = replaced.map_or(at, |r| r.start);
+    let new = m.mix.insert(m.focus, at, cutting);
+    m.pick(new);
+    m.playhead = at;
+}
+
+/// What a track is called: by the user, or else by its place.
+pub fn track_name(mix: &Mix, track: u64) -> Option<String> {
+    let place = mix.index(track)?;
+    let name = &mix.tracks[place].name;
+    Some(if name.is_empty() { tf("Track %@", &[&(place + 1)]) } else { name.clone() })
+}
+
+/// A change of volume, as text.
+pub fn decibels(gain: f32) -> String {
+    let decibels = 20.0 * gain.max(1e-4).log10();
+    let sign = if decibels > 0.04 { "+" } else if decibels < -0.04 { "−" } else { "" };
+    format!("{sign}{} {}", decimal(f64::from(decibels.abs()), 1), t("dB"))
 }
 
 fn about(format: Format) -> String {
@@ -977,6 +1565,31 @@ mod tests {
         assert!(!recording("Recording 2026-12-27 01.02.03").is_named());
         assert!(recording("Interview").is_named());
         assert!(recording("Interview 2026").is_named());
+    }
+
+    #[test]
+    fn what_is_put_in_is_picked_and_undoing_forgets_it() {
+        let sound = |count: usize| SoundEdit::new(Arc::new(SoundSource::from_samples(vec![0.5; count * 2])));
+        let mix = Mix::new(sound(5000), "a");
+        let mut m = Moment { focus: mix.tracks[0].id, mix, selection: Some(1000..2000), ..Default::default() };
+        m.lanes = vec![m.focus];
+        let before = m.clone();
+        put_in(&mut m, &Cutting::new(sound(3000), "b"), Some(1000..2000), 9);
+        assert_eq!((m.mix.count(), m.selection.clone(), m.playhead), (7000, None, 1000));
+        assert_eq!(m.mix.span(&m.chosen), Some(1000..4000));
+        assert_eq!(m.tracks(), [m.focus]);
+        m.mix = before.mix;
+        m.tidy();
+        assert!(m.chosen.is_empty());
+        m.selection = Some(4000..9000);
+        m.tidy();
+        assert_eq!(m.selection, Some(4000..5000));
+    }
+
+    #[test]
+    fn volumes_read_well() {
+        assert_eq!(decibels(1.0).split(' ').next(), Some(decimal(0.0, 1).as_str()));
+        assert!(decibels(2.0).starts_with('+') && decibels(0.5).starts_with('−'));
     }
 
     #[test]

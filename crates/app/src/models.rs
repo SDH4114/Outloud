@@ -236,13 +236,14 @@ impl crate::app::App {
         });
         debug_assert!(!is_running, "a download is started once");
         go(move || {
-            let result = store::download(&id, &cancel, &mut |share| {
+            // It may be here already, and only have failed to load: a file of the user's own can't be downloaded at all.
+            let result = store::local(&id).map_or_else(|| store::download(&id, &cancel, &mut |share| {
                 // Reported many times a second; only whole percents show.
                 let share = State::Downloading((share * 100.0).floor() / 100.0);
                 if !cancel.is_cancelled() && app().models.state(&id) != share {
                     app().models.change(|s| s.states.insert(id.clone(), share));
                 }
-            });
+            }), Ok);
             // Cancelled ones were tidied up already, and may have been started again since.
             if cancel.is_cancelled() {
                 return;

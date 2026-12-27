@@ -129,7 +129,6 @@ pub fn prepare() {
         hand_over(&files);
         std::process::exit(0);
     }
-    need_pages();
     listen();
     if !files.is_empty() {
         on_main(move || open_all(files));
@@ -154,7 +153,8 @@ fn listen() {
 }
 
 /// The interface is drawn by WebView2, which Windows 11 has and an old Windows 10 may not.
-fn need_pages() {
+/// Comes after the settings are read, as they say in which language to ask.
+pub fn need_pages() {
     if dioxus::desktop::wry::webview_version().is_ok() {
         return;
     }
@@ -182,9 +182,14 @@ fn hand_over(files: &[PathBuf]) {
     let text = text + "\n";
     let data = COPYDATASTRUCT { dwData: 0, cbData: text.len() as u32, lpData: text.as_ptr().cast_mut().cast() };
     unsafe {
-        if let Ok(window) = FindWindowExW(Some(HWND_MESSAGE), None, CLASS, None) {
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-            SendMessageW(window, WM_COPYDATA, None, Some(LPARAM(&raw const data as isize)));
+        // The other one may only just have started.
+        for _ in 0..50 {
+            if let Ok(window) = FindWindowExW(Some(HWND_MESSAGE), None, CLASS, None) {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                SendMessageW(window, WM_COPYDATA, None, Some(LPARAM(&raw const data as isize)));
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
 }
@@ -459,8 +464,8 @@ pub fn clipboard() -> Clipboard {
         if kind == 0 {
             break;
         }
-        // These hold pictures by a handle, not memory. The system makes them again from the ones that are kept.
-        let is_handle = matches!(kind, 2 | 3 | 9 | 14 | 0x80..=0x8E | 0x300..=0x3FF);
+        // These hold pictures by a handle, not memory, or something only their own program knows. The system makes them again from the ones that are kept.
+        let is_handle = matches!(kind, 2 | 3 | 9 | 14 | 0x80..=0x8E | 0x200..=0x3FF);
         if !is_handle {
             kinds.push(kind);
         }
@@ -607,6 +612,20 @@ pub fn reveal(path: &Path) {
 pub fn open(path: &Path) {
     launch(path);
 }
+pub fn open_page(address: &str) {
+    launch(address);
+}
+
+/// The folder with the program, whose files a newer version replaces.
+pub fn own_place() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+}
+
+/// Whether a folder has the program in it.
+pub fn is_ours(folder: &Path) -> bool {
+    std::fs::read(folder.join("Talky.exe")).is_ok_and(|program| program.starts_with(b"MZ"))
+}
+
 fn launch(what: impl AsRef<OsStr>) {
     let what = wide(what);
     unsafe { ShellExecuteW(None, w!("open"), PCWSTR(what.as_ptr()), None, None, SW_SHOWNORMAL) };

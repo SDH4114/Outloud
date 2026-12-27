@@ -6,7 +6,7 @@ use std::{
     io::{self, BufWriter, Seek, Write},
     path::Path,
 };
-use talky_core::{SoundEdit, SoundSource};
+use talky_core::{Mix, SoundSource};
 
 /// What an edited sound can be saved as.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,28 +35,28 @@ impl Format {
     }
 }
 
-/// Saves `edit`, replacing whatever is at `path` only once everything has been written.
-pub fn write(edit: &SoundEdit, path: &Path, format: Format, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Result<()> {
+/// Saves `mix`, replacing whatever is at `path` only once everything has been written.
+pub fn write(mix: &Mix, path: &Path, format: Format, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Result<()> {
     let unsaved = || Error::NotSaved(store::name(path));
     let folder = path.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let work = tempfile::Builder::new().prefix(".talky-").tempdir_in(folder).map_err(|_| unsaved())?;
     let mut file = work.path().join(format!("sound.{}", format.extension()));
-    let channels = if edit.is_mono() { 1 } else { 2 };
+    let channels = if mix.is_mono() { 1 } else { 2 };
     let mut at = 0;
     let mut stereo = vec![];
     let mut next = |out: &mut [f32]| {
-        let count = (out.len() / channels).min(edit.count() - at);
+        let count = (out.len() / channels).min(mix.count() - at);
         if cancel.is_cancelled() {
             return 0;
         }
         stereo.resize(count * 2, 0.0);
-        edit.render(at, &mut stereo);
+        mix.render(at, &mut stereo);
         // Past full volume there is nothing; without this, loud peaks would wrap around in some formats.
         for (i, sample) in out[..count * channels].iter_mut().enumerate() {
             *sample = stereo[if channels == 1 { i * 2 } else { i }].clamp(-1.0, 1.0);
         }
         at += count;
-        progress(at as f64 / edit.count().max(1) as f64);
+        progress(at as f64 / mix.count().max(1) as f64);
         count
     };
     #[cfg(target_os = "macos")]
@@ -110,7 +110,8 @@ pub struct WavFile {
 
 impl WavFile {
     pub fn create(path: &Path, rate: usize, channels: usize, bits: u16) -> io::Result<Self> {
-        let mut file = BufWriter::with_capacity(1 << 18, File::create(path)?);
+        // Two recordings begun within a second have the same name; the first must not be written over.
+        let mut file = BufWriter::with_capacity(1 << 18, File::create_new(path)?);
         let frame = channels as u32 * bits as u32 / 8;
         file.write_all(b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0")?;
         file.write_all(&(channels as u16).to_le_bytes())?;
@@ -161,17 +162,18 @@ impl WavFile {
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use talky_core::SoundEdit;
 
     #[test]
     fn what_is_saved_can_be_read_again() {
         let folder = tempfile::tempdir().unwrap();
         let samples = (0..96_000).map(|i| ((i / 2) as f32 * 0.05).sin() * 0.5).collect();
-        let edit = SoundEdit::new(Arc::new(SoundSource::from_samples(samples)));
+        let mix = Mix::new(SoundEdit::new(Arc::new(SoundSource::from_samples(samples))), "sound");
         for format in Format::available() {
             let path = folder.path().join(format!("звук.{}", format.extension()));
             std::fs::write(&path, "something older").unwrap();
             let mut last = 0.0;
-            write(&edit, &path, format, &Cancel::default(), &mut |p| last = p).unwrap();
+            write(&mix, &path, format, &Cancel::default(), &mut |p| last = p).unwrap();
             assert_eq!(last, 1.0);
             let sound = media::sound(&path, &Cancel::default(), &mut |_| ()).unwrap();
             assert!(sound.count.abs_diff(48_000) < 4_000, "{format:?}: {}", sound.count);
@@ -192,7 +194,7 @@ mod tests {
         assert!(matches!(media::samples(&path, &Cancel::default()), Err(Error::Unreadable(_) | Error::UnreadableWithoutFfmpeg(_))));
         let stop = Cancel::default();
         stop.cancel();
-        assert_eq!(write(&SoundEdit::default(), &path, Format::Wav, &stop, &mut |_| ()), Err(Error::Cancelled));
+        assert_eq!(write(&Mix::default(), &path, Format::Wav, &stop, &mut |_| ()), Err(Error::Cancelled));
         assert!(std::fs::read_to_string(&path).unwrap().starts_with("just text"), "a cancelled export leaves the old file");
     }
 }

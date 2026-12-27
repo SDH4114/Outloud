@@ -116,6 +116,7 @@ fn TalkStrip() -> Element {
     } else {
         t("Tap it to talk hands-free. Drop a video or audio file anywhere here to get its text.")
     };
+    let lacks_microphone = crate::trial::microphone().is_none() && !app().look(|v| v.can_hear);
     let title = match dictate {
         _ if is_listening => rsx! { {t("Listening")} },
         Some(shortcut) => rsx! { {t("Hold")} KeyCap { label: shortcut.label() } {t("and talk")} },
@@ -125,7 +126,13 @@ fn TalkStrip() -> Element {
         Strip {
             icon: if is_listening { "square" } else { "mic" }, action: t(if is_listening { "Finish" } else { "Start talking" }),
             onclick: move |_| app().toggle_dictation(Purpose::Dictate), title, hint,
-            side: rsx! { if is_listening { Levels {} } },
+            side: rsx! {
+                if is_listening {
+                    Levels {}
+                } else if lacks_microphone {
+                    button { class: "main", onclick: move |_| sys::on_main(sys::ask_to_hear), {t("Allow…")} }
+                }
+            },
         }
     }
 }

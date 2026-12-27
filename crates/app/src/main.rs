@@ -19,6 +19,7 @@ mod sys;
 mod trial;
 mod typist;
 mod ui;
+mod updates;
 mod words;
 
 use std::sync::OnceLock;
@@ -29,6 +30,8 @@ static START_LANGUAGE: OnceLock<prefs::Language> = OnceLock::new();
 fn main() {
     shell::prepare();
     app::start();
+    #[cfg(windows)]
+    sys::need_pages();
     let _ = START_LANGUAGE.set(app::app().prefer(|p| p.language));
     ui::run()
 }

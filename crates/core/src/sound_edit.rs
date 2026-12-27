@@ -152,7 +152,7 @@ impl SoundEdit {
     }
 
     pub fn silencing(&self, range: Range<usize>) -> SoundEdit {
-        self.replacing(range.clone(), &Self::from_clips([Clip::new(None, range.len())]))
+        self.replacing(range.clone(), &Self::silent(range.len()))
     }
 
     pub fn amplifying(&self, range: Range<usize>, gain: f32) -> SoundEdit {
@@ -161,11 +161,23 @@ impl SoundEdit {
 
     /// From nothing to full volume over `range`, or the other way round.
     pub fn fading(&self, range: Range<usize>, rises: bool) -> SoundEdit {
+        if rises { self.ramping(range, 0.0, 1.0) } else { self.ramping(range, 1.0, 0.0) }
+    }
+
+    /// Changes the volume in a straight line over `range`.
+    pub fn ramping(&self, range: Range<usize>, from: f32, to: f32) -> SoundEdit {
         let length = range.len() as f32;
-        self.changing(range, |clip, offset| {
-            let (from, to) = (offset as f32 / length, (offset + clip.count) as f32 / length);
-            clip.ramps.push(if rises { Ramp { from, to } } else { Ramp { from: 1.0 - from, to: 1.0 - to } });
-        })
+        let at = |frame: usize| from + (to - from) * frame as f32 / length;
+        self.changing(range, |clip, offset| clip.ramps.push(Ramp { from: at(offset), to: at(offset + clip.count) }))
+    }
+
+    pub fn silent(count: usize) -> SoundEdit {
+        Self::from_clips([Clip::new(None, count)])
+    }
+
+    /// One after another.
+    pub fn joined(parts: impl IntoIterator<Item = SoundEdit>) -> SoundEdit {
+        Self::from_clips(parts.into_iter().flat_map(|p| p.clips))
     }
 
     // Listening

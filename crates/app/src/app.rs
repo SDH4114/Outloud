@@ -100,6 +100,7 @@ impl Place {
         }
     }
 
+    #[cfg_attr(not(feature = "trial"), expect(dead_code, reason = "only trials use it"))]
     pub fn named(name: &str) -> Option<Place> {
         use Place::*;
         [All, Dictations, Files, Inbox, Sound, Words, Models, Settings, Shortcuts, Talking, Text, Assistant, App]
@@ -155,7 +156,7 @@ pub fn app() -> &'static App {
 
 pub fn start() {
     let folder = trial::folder().unwrap_or_else(sys::data_folder);
-    let mut preferences = Preferences::load(&folder);
+    let (mut preferences, is_known) = Preferences::load(&folder);
     words::choose(preferences.language);
     let file = folder.join("history.json");
     let mut history = History::open(&file);
@@ -165,9 +166,13 @@ pub fn start() {
     }
     preferences.save(&folder);
     // More than the limit can only be from before there was one. Nobody agreed to losing that, so a copy stays.
-    let old = history.excess(preferences.keeps_last);
-    let copy = folder.join("history-before-limit.json");
-    if !old.is_empty() && (copy.exists() || fs::copy(&file, &copy).is_ok()) {
+    // Without the user's settings, nobody knows what the limit is.
+    let old = if is_known { history.excess(preferences.keeps_last) } else { HashSet::new() };
+    let mut copy = folder.join("history-before-limit.json");
+    if copy.exists() {
+        copy = folder.join(format!("history-before-limit {}.json", words::stamp()));
+    }
+    if !old.is_empty() && fs::copy(&file, &copy).is_ok() {
         let _ = history.remove(&old);
     }
     let app = App {
@@ -204,6 +209,7 @@ impl App {
         go(|| app().find_models());
         go(|| app().find_translations());
         go(|| app().watch_permissions());
+        go(crate::updates::watch);
     }
 
     // Preferences
@@ -240,8 +246,11 @@ impl App {
             self.engine_is_idle();
         }
         if old.uses_graphics != new.uses_graphics {
-            self.speech.unload();
-            go(|| app().warm_up());
+            // Not here: it waits for whatever is being read right now.
+            go(|| {
+                app().speech.unload();
+                app().warm_up();
+            });
         }
         if old.model != new.model {
             changed(Topic::Models);

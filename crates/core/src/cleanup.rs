@@ -30,11 +30,17 @@ const INVENTIONS: &[&str] = &[
     "izlediğiniz için teşekkürler",
 ];
 
-pub fn remove_hesitations(text: &str) -> String {
+/// Languages where "um" is a word: a German at or around, a Portuguese one. There it stays.
+const UM_IS_A_WORD: &[&str] = &["de", "pt", "is", "fo", "lb"];
+
+/// `language` is what the text is in, if known.
+pub fn remove_hesitations(text: &str, language: Option<&str>) -> String {
+    let keeps_um = language.is_none_or(|l| UM_IS_A_WORD.contains(&l));
     let mut kept: Vec<String> = vec![];
     let mut capitalize_next = false;
     for word in text.split_whitespace() {
-        if HESITATIONS.contains(&crate::text::bare(word).as_str()) {
+        let bare = crate::text::bare(word);
+        if HESITATIONS.contains(&bare.as_str()) && !(keeps_um && bare == "um") {
             capitalize_next |= word.chars().next().is_some_and(char::is_uppercase);
             // "Um... so" keeps no dots; "that's it, um." keeps the full stop.
             if let Some(end) = word.chars().last().filter(|c| ".?!".contains(*c) && !word.ends_with(".."))
@@ -87,8 +93,11 @@ mod tests {
             ("Ну да, umbrella", "Ну да, umbrella"),
             ("um", ""),
         ] {
-            assert_eq!(remove_hesitations(input), expected);
+            assert_eq!(remove_hesitations(input, Some("en")), expected);
         }
+        assert_eq!(remove_hesitations("Wir treffen uns, äh, um drei Uhr", Some("de")), "Wir treffen uns, um drei Uhr");
+        assert_eq!(remove_hesitations("Tenho um carro", Some("pt")), "Tenho um carro");
+        assert_eq!(remove_hesitations("Um die Ecke", None), "Um die Ecke");
     }
 
     #[test]

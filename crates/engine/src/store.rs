@@ -5,6 +5,7 @@
 
 use crate::{Cancel, Error, Result};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use serde_json::Value;
 use std::{
     collections::HashSet,
@@ -201,6 +202,14 @@ pub fn others(known: &HashSet<String>) -> Vec<(String, u64)> {
     found
 }
 
+/// Whether there is a model in a folder or in those inside it.
+fn has_models(folder: &Path) -> bool {
+    contents(folder).iter().any(|f| {
+        let path = folder.join(f);
+        if path.is_dir() { has_models(&path) } else { is_ggml(f) || f.ends_with(".safetensors") }
+    })
+}
+
 /// Deletes a downloaded model from the shared cache. A file or folder the user brought along is theirs to delete.
 pub fn delete(id: &str) -> std::io::Result<()> {
     if Path::new(id).is_absolute() {
@@ -218,7 +227,7 @@ pub fn delete(id: &str) -> std::io::Result<()> {
         if let Some(real) = real.filter(|r| r.exists()) {
             fs::remove_file(real)?;
         }
-        if contents(&snapshot).iter().any(|f| is_ggml(f) || f.ends_with(".safetensors")) {
+        if has_models(&snapshot) {
             return Ok(());
         }
     }
@@ -254,6 +263,8 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        // A server gone silent counts as cut off; a slow one doesn't.
+        .timeout_per_read(Some(Duration::from_secs(30)))
         .build()
         .into()
 }
@@ -261,6 +272,8 @@ fn agent() -> ureq::Agent {
 fn on_hub(id: &str) -> impl Fn(ureq::Error) -> Error {
     let id = id.to_string();
     move |error| match error {
+        // Too many requests: that passes.
+        ureq::Error::StatusCode(429) => Error::Offline,
         ureq::Error::StatusCode(400..=499) => Error::NotOnHub(id.clone()),
         _ => Error::Offline,
     }
@@ -332,7 +345,8 @@ pub fn download(id: &str, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Res
         if !target.exists() {
             let url = format!("{HUB}/{repository}/resolve/{}/{}", listing.sha, file.rfilename);
             if !blob.exists() {
-                fetch(&url, &blob, file.size, id, cancel, &mut |bytes| progress((done + bytes) as f64 / total))?;
+                let sha = file.lfs.as_ref().map(|l| l.sha256.as_str());
+                fetch(&url, &blob, (file.size, sha), id, cancel, &mut |bytes| progress((done + bytes) as f64 / total))?;
             }
             place(&blob, &target).map_err(|_| Error::NotSaved(name(&target)))?;
         }
@@ -344,7 +358,14 @@ pub fn download(id: &str, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Res
     local(id).ok_or_else(|| Error::ModelIncomplete(id.into()))
 }
 
-fn fetch(url: &str, blob: &Path, size: u64, id: &str, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<()> {
+/// Whether the file at `path` is the one with this hash.
+fn is_whole(path: &Path, sha: &str) -> std::io::Result<bool> {
+    let mut hash = Sha256::new();
+    std::io::copy(&mut File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()).eq_ignore_ascii_case(sha))
+}
+
+fn fetch(url: &str, blob: &Path, (size, sha): (u64, Option<&str>), id: &str, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<()> {
     let unsaved = |_| Error::NotSaved(id.into());
     let part = blob.with_extension("talky-incomplete");
     fs::create_dir_all(blob.parent().unwrap_or(Path::new("."))).map_err(unsaved)?;
@@ -372,6 +393,8 @@ fn fetch(url: &str, blob: &Path, size: u64, id: &str, cancel: &Cancel, progress:
             loop {
                 cancel.check()?;
                 let count = body.read(&mut buffer).map_err(|_| Error::Offline)?;
+                // It may have been a long wait, and another download of this file have begun since.
+                cancel.check()?;
                 if count == 0 {
                     return Ok(());
                 }
@@ -391,7 +414,19 @@ fn fetch(url: &str, blob: &Path, size: u64, id: &str, cancel: &Cancel, progress:
             Err(error) => return Err(error),
         }
     }
+    if let Some(sha) = sha
+        && !is_whole(&part, sha).map_err(unsaved)?
+    {
+        // Going on from here would never make it right.
+        let _ = fs::remove_file(&part);
+        return Err(Error::ModelIncomplete(id.into()));
+    }
     fs::rename(&part, blob).map_err(unsaved)
+}
+
+/// Downloads any file, checked against its hash. What is missing after a break is asked for again.
+pub fn fetch_file(url: &str, to: &Path, size: u64, sha: &str, cancel: &Cancel, progress: &mut dyn FnMut(u64)) -> Result<()> {
+    fetch(url, to, (size, Some(sha)), url, cancel, progress)
 }
 
 /// Puts the file where tools look for it: a link, or the file itself where links need special rights.
@@ -493,6 +528,19 @@ pub fn named(id: &str) -> Option<SpeechModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_download_is_noticed_and_models_in_folders_are_seen() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a");
+        fs::write(&file, "abc").unwrap();
+        assert!(is_whole(&file, "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD").unwrap());
+        assert!(!is_whole(&file, "00").unwrap());
+        assert!(!has_models(folder.path()));
+        fs::create_dir(folder.path().join("small")).unwrap();
+        fs::write(folder.path().join("small/m.gguf"), "").unwrap();
+        assert!(has_models(folder.path()));
+    }
 
     #[test]
     fn what_is_on_offer_runs_here() {

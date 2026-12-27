@@ -156,7 +156,8 @@ pub fn stretch_end(pending: &[f32]) -> Option<usize> {
     if pending.len() <= 26 * SPEECH_RATE {
         return None;
     }
-    Chunker { max_seconds: 25.0, search_seconds: 15.0 }.chunks(pending).first().map(|r| r.end)
+    // Without any speech it ends there too: hours of noise mustn't pile up.
+    Some(Chunker { max_seconds: 25.0, search_seconds: 15.0 }.chunks(pending).first().map_or(25 * SPEECH_RATE, |r| r.end))
 }
 
 #[cfg(test)]
@@ -171,6 +172,12 @@ mod tests {
     }
     fn seconds(sample: usize) -> f64 {
         sample as f64 / 16_000.0
+    }
+
+    #[test]
+    fn silence_does_not_pile_up() {
+        assert_eq!(stretch_end(&silence(20.0)), None);
+        assert!(stretch_end(&silence(27.0)).is_some());
     }
 
     #[test]
