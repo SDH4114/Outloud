@@ -1,0 +1,3 @@
+# See the file it names.
+[env]
+CMAKE_TOOLCHAIN_FILE_aarch64_apple_darwin = { value = ".cargo/mac.cmake", relative = true }

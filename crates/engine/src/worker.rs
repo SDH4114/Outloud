@@ -35,12 +35,17 @@ pub struct Speech(Arc<Handle>);
 struct Handle {
     queue: Arc<Queue>,
     loaded: Mutex<Option<PathBuf>>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
+/// Waits until the model is gone: ggml aborts the whole program if one is still in memory when it ends.
 impl Drop for Handle {
     fn drop(&mut self) {
         self.queue.jobs.lock().expect("jobs run outside the lock").2 = true;
         self.queue.changed.notify_all();
+        if let Some(thread) = self.thread.take().filter(|t| t.thread().id() != thread::current().id()) {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -48,12 +53,12 @@ impl Default for Speech {
     fn default() -> Self {
         let queue = Arc::new(Queue::default());
         let own = queue.clone();
-        thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("talky-inference".into())
             .stack_size(16 << 20)
             .spawn(move || run(&own))
             .expect("the system can start a thread");
-        Self(Arc::new(Handle { queue, loaded: Mutex::default() }))
+        Self(Arc::new(Handle { queue, loaded: Mutex::default(), thread: Some(thread) }))
     }
 }
 

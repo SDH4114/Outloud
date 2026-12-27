@@ -128,3 +128,28 @@ fn confidence(found: &cpp::Transcript) -> f32 {
     let sure: Vec<f32> = found.tokens.iter().map(|t| t.p).filter(|p| p.is_finite() && *p > 0.0).map(f32::ln).collect();
     if sure.is_empty() { f32::MIN } else { sure.iter().sum::<f32>() / sure.len() as f32 }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Crashes instead of failing when ggml's `gguf_get_key` is mixed up with MLX's; see .cargo/config.toml.
+    #[test]
+    fn a_strange_gguf_file_is_refused() {
+        let file = tempfile::Builder::new().suffix(".gguf").tempfile().unwrap();
+        let mut data = b"GGUF\x03\0\0\0".to_vec();
+        data.extend(0u64.to_le_bytes());
+        data.extend(40u64.to_le_bytes());
+        for i in 0..40 {
+            let key = format!("something.long.enough.{i}");
+            data.extend((key.len() as u64).to_le_bytes());
+            data.extend(key.as_bytes());
+            data.extend(8u32.to_le_bytes());
+            data.extend(5u64.to_le_bytes());
+            data.extend(b"value");
+        }
+        data.resize(data.len() + 64, 0);
+        std::fs::write(file.path(), data).unwrap();
+        assert!(Ggml::load(file.path()).is_err());
+    }
+}
