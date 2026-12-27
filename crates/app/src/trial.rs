@@ -161,7 +161,7 @@ mod driver {
                 let path = std::path::PathBuf::from(argument);
                 let ending = path.extension().unwrap_or_default().to_string_lossy().into_owned();
                 let format = Format::available().into_iter().find(|f| f.extension() == ending).unwrap_or(Format::Wav);
-                crate::app::go(move || println!("exported {}", app.desk.export_to(&path, format)));
+                crate::app::go(move || println!("exported {}", app.desk.export_to(&path, format, false)));
             }
             "delete-first" => drop(first().map(|e| app.delete(e.id))),
             "rename-first" => drop(first().map(|e| app.rename(e.id, argument))),
@@ -236,6 +236,8 @@ mod driver {
             }
             "wait" => std::thread::sleep(Duration::from_millis(numbers.first().copied().unwrap_or(0.0) as u64)),
             "ask-quit" => app.quit(),
+            #[cfg(target_os = "macos")]
+            "dock-quit" => sys::on_main(sys::end_from_outside),
             "quit" => {
                 app.end();
                 crate::app::leave();

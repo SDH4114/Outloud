@@ -107,6 +107,8 @@ pub fn add_window(window: Arc<Window>, is_overlay: bool) {
         shell.hot_keys = GlobalHotKeyManager::new().ok();
     });
     if !is_overlay {
+        #[cfg(target_os = "macos")]
+        sys::ask_before_ending();
         sys::find_letters();
         apply_theme();
         register_shortcuts();

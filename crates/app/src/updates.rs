@@ -218,8 +218,19 @@ fn install(release: &Release) -> Result<(), String> {
     if !sys::is_ours(&new) {
         return Err(broken());
     }
-    if !app().desk.settle() {
-        return Err(t("The open sound has changes."));
+    // Restarting would lose what is being said, and the files that still wait.
+    let is_busy = || app().dictation.busy_with().is_some() || app().files.is_running();
+    loop {
+        while is_busy() {
+            sleep(Duration::from_secs(1));
+        }
+        if !app().desk.settle() {
+            return Err(t("The open sound has changes."));
+        }
+        // The question may have been open for long.
+        if !is_busy() {
+            break;
+        }
     }
     let swapped = if cfg!(windows) { swap_files(&new, &place) } else { swap(&new, &place, &folder.path().join("old.app")) };
     swapped.map_err(|e| tf("The new version couldn’t be put in place: %@", &[&e]))?;

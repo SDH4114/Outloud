@@ -99,6 +99,14 @@ impl Drop for AudioFile {
 }
 
 impl AudioFile {
+    /// Ends the file. What is still to be written may fail only now.
+    fn close(self) -> bool {
+        let file = self.0;
+        std::mem::forget(self);
+        // SAFETY: opened by this module, and `drop` won't close it again.
+        unsafe { ExtAudioFileDispose(file) == 0 }
+    }
+
     fn get<T: Default>(&self, property: &[u8; 4]) -> Option<T> {
         let (mut value, mut size) = (T::default(), size_of::<T>() as u32);
         // SAFETY: `value` has room for `size` bytes, and T is the type documented for the property.
@@ -169,15 +177,43 @@ pub fn write(path: &Path, format: Format, rate: usize, channels: usize, next: &m
         return None;
     }
     let mut samples = vec![0f32; 32_768 * channels];
+    let mut written = 0;
     loop {
         let frames = next(&mut samples);
         if frames == 0 {
-            return Some(());
+            // On a full disk closing may claim success all the same, so what is there is read back.
+            return (file.close() && readable(&url, rate, channels as u32) >= written).then_some(());
         }
+        written += frames;
         let buffers = Buffers { count: 1, gap: 0, channels: channels as u32, size: (frames * channels * 4) as u32, data: samples.as_mut_ptr().cast() };
         // SAFETY: the buffer holds `frames` frames.
         if unsafe { ExtAudioFileWrite(file.0, frames as u32, &buffers) } != 0 {
             return None;
         }
+    }
+}
+
+/// How many frames can be read from a file.
+fn readable(url: &Url, rate: usize, channels: u32) -> usize {
+    let mut file = null_mut();
+    // SAFETY: both pointers are valid for the call.
+    if unsafe { ExtAudioFileOpenURL(url.0, &mut file) } != 0 {
+        return 0;
+    }
+    let file = AudioFile(file);
+    if !file.talk_in(&plain(rate as f64, channels)) {
+        return 0;
+    }
+    const FRAMES: u32 = 32_768;
+    let mut samples = vec![0f32; (FRAMES * channels) as usize];
+    let mut all = 0;
+    loop {
+        let mut frames = FRAMES;
+        let mut buffers = Buffers { count: 1, gap: 0, channels, size: FRAMES * channels * 4, data: samples.as_mut_ptr().cast() };
+        // SAFETY: the buffer holds `size` bytes.
+        if unsafe { ExtAudioFileRead(file.0, &mut frames, &mut buffers) } != 0 || frames == 0 {
+            return all;
+        }
+        all += frames as usize;
     }
 }

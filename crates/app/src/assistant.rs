@@ -54,9 +54,8 @@ fn entry() -> Option<keyring::Entry> {
 }
 /// Takes the key over from the app's old name.
 pub fn bring_key_over() {
-    let old = keyring::Entry::new("com.amikolabs.talky", "assistant").and_then(|old| old.get_password());
-    if let Ok(old) = old
-        && key().is_none()
+    if key().is_none()
+        && let Ok(old) = keyring::Entry::new("com.amikolabs.talky", "assistant").and_then(|old| old.get_password())
     {
         set_key(&old);
     }

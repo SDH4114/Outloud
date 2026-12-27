@@ -180,6 +180,10 @@ pub struct Sound {
     done: Vec<Moment>,
     /// How it was before what is being dragged was picked up.
     before: Option<Moment>,
+    /// How it was before a recording on top of it began.
+    underneath: Option<Moment>,
+    /// A finished take is on its way into the sound.
+    is_placing: bool,
     /// As opened, and as last exported.
     opened: Mix,
     saved: Mix,
@@ -209,7 +213,11 @@ impl Sound {
         self.player.as_ref().map_or(self.now.playhead, |p| p.position().min(self.count()))
     }
     fn has_changes(&self) -> bool {
-        self.phase == Phase::Ready && self.now.mix != self.saved
+        match self.phase {
+            Phase::Ready => self.is_placing || self.now.mix != self.saved,
+            Phase::Recording => self.take.is_some(),
+            _ => false,
+        }
     }
     /// What exports are of: the selection, or everything.
     fn target(&self) -> Range<usize> {
@@ -357,6 +365,8 @@ impl Sound {
 pub struct Desk {
     folder: PathBuf,
     sound: Mutex<Sound>,
+    /// Held while something is read and put into the sound, as reading a second file stops the first.
+    adding: Mutex<()>,
 }
 
 impl Desk {
@@ -380,6 +390,8 @@ impl Desk {
             undone: vec![],
             done: vec![],
             before: None,
+            underneath: None,
+            is_placing: false,
             opened: Mix::default(),
             saved: Mix::default(),
             original: None,
@@ -391,7 +403,7 @@ impl Desk {
             plays: 0,
             notices: 0,
         };
-        Self { folder, sound: Mutex::new(sound) }
+        Self { folder, sound: Mutex::new(sound), adding: Mutex::new(()) }
     }
 
     pub fn look<T>(&self, read: impl FnOnce(&Sound) -> T) -> T {
@@ -591,7 +603,7 @@ impl Desk {
                     app().desk.open(path, true);
                 }
             }),
-            Export => go(|| _ = app().desk.export()),
+            Export => go(|| _ = app().desk.export(false)),
             Transcribe => self.transcribe(),
             Help => self.with(|s| s.shows_help = !s.shows_help),
         }
@@ -649,6 +661,7 @@ impl Desk {
     }
 
     fn read_more(&'static self, path: &Path, spot: &Spot) {
+        let _turn = self.adding.lock();
         if self.look(|s| s.phase != Phase::Ready) {
             return;
         }
@@ -669,6 +682,8 @@ impl Desk {
                 s.adding = Some(0.0);
                 return Phase::Ready;
             }
+            // What was being added belonged to the sound before.
+            s.adding = None;
             s.stop();
             s.phase = Phase::Opening(0.0);
             if s.original.is_none() { Phase::Empty } else { Phase::Ready }
@@ -724,6 +739,7 @@ impl Desk {
             s.opening.cancel();
             (s.now, s.saved, s.opened) = Default::default();
             (s.original, s.phase, s.before, s.adding, s.take) = (None, Phase::Empty, None, None, None);
+            (s.underneath, s.is_placing) = (None, false);
             s.done.clear();
             s.undone.clear();
             s.recording.take()
@@ -735,7 +751,8 @@ impl Desk {
     }
 
     /// Asks what to do with changes that would be lost, and waits. Returns whether to go on.
-    pub fn settle(&self) -> bool {
+    pub fn settle(&'static self) -> bool {
+        self.settle_take();
         if !self.has_changes() {
             return true;
         }
@@ -746,9 +763,23 @@ impl Desk {
             vec![Button::main(t("Export…")), Button::cancel(), Button::danger(t("Don’t Export"))],
         );
         match question.wait().button {
-            0 => self.export(),
+            // Everything, whatever is selected: the rest would be gone.
+            0 => self.export(true),
             2 => true,
             _ => false,
+        }
+    }
+
+    /// Ends a recording that goes into the open sound, and waits until it's in its place.
+    fn settle_take(&'static self) {
+        // The microphone may be only just opening, or an earlier press is ending the recording already.
+        while self.look(|s| s.is_placing || s.phase == Phase::Recording && s.take.is_some() && s.recording.is_none()) {
+            sleep(Duration::from_millis(30));
+        }
+        if self.look(|s| s.phase == Phase::Recording && s.take.is_some())
+            && let Some(recording) = self.take_recording()
+        {
+            self.place(recording);
         }
     }
 
@@ -911,7 +942,8 @@ impl Desk {
 
     /// Begins something that changes with every move of the pointer, and is one step to undo.
     pub fn grab(&self) {
-        self.with(|s| s.before = Some(s.now.clone()));
+        // While recording on top, what is shown isn't the sound itself, and goes when the take ends.
+        self.with(|s| if s.phase != Phase::Recording { s.before = Some(s.now.clone()) });
     }
     pub fn holds(&self) -> bool {
         self.look(|s| s.before.is_some())
@@ -1014,6 +1046,9 @@ impl Desk {
 
     /// Changes how a track sounds, without interrupting what is playing.
     fn change_track(&'static self, track: u64, make: impl FnOnce(&mut Track)) {
+        if self.look(|s| s.phase == Phase::Recording) {
+            return;
+        }
         let is_dragged = self.holds();
         if !is_dragged {
             self.grab();
@@ -1227,6 +1262,8 @@ impl Desk {
             if !matches!(s.phase, Phase::Empty | Phase::Ready) {
                 return false;
             }
+            // A drag that was going on ends where it is.
+            s.before = None;
             s.take = (s.phase == Phase::Ready).then(|| {
                 let replaced = s.now.selection.clone().filter(|_| spot == Spot::Here);
                 let at = match (&spot, &replaced) {
@@ -1236,7 +1273,7 @@ impl Desk {
                 };
                 if spot == Spot::NewTrack {
                     // Only for show: the real one is made when there is something to put on it.
-                    s.before = Some(s.now.clone());
+                    s.underneath = Some(s.now.clone());
                     s.now.focus = s.now.mix.add_track(None);
                     s.select(None, None);
                 }
@@ -1323,28 +1360,49 @@ impl Desk {
     }
 
     pub fn finish_recording(&'static self) {
-        let Some(mut recording) = self.with(|s| s.recording.take()) else { return };
-        go(move || {
-            if let Err(error) = recording.finish() {
-                app().alert(tf("The recording couldn’t be saved: %@", &[&error]));
+        if let Some(recording) = self.take_recording() {
+            go(move || self.place(recording));
+        }
+    }
+
+    /// Whoever gets the recording has to `place` it.
+    fn take_recording(&self) -> Option<SoundRecording> {
+        self.with(|s| {
+            let recording = s.recording.take();
+            s.is_placing |= recording.is_some();
+            recording
+        })
+    }
+
+    /// Ends a recording and puts it where it was to go.
+    fn place(&'static self, mut recording: SoundRecording) {
+        if let Err(error) = recording.finish() {
+            app().alert(tf("The recording couldn’t be saved: %@", &[&error]));
+        }
+        self.find_recordings();
+        let take = self.with(Sound::end_take);
+        if recording.seconds() > 0.0 {
+            if let Some(take) = take {
+                let _turn = self.adding.lock();
+                if let Some(sound) = self.load(&recording.path, true) {
+                    let replaces = (take.replaces > 0).then(|| take.at..take.at + take.replaces);
+                    let cutting = Cutting::new(sound, &stem(&recording.path)).without_lead(take.lead);
+                    self.put(&cutting, &take.spot, take.at, replaces);
+                }
+            } else {
+                self.read_new(recording.path.clone(), false);
             }
-            self.find_recordings();
-            let take = self.with(Sound::end_take);
-            if recording.seconds() == 0.0 {
-                return;
-            }
-            let Some(take) = take else { return self.read_new(recording.path.clone(), false) };
-            if let Some(sound) = self.load(&recording.path, true) {
-                let replaces = (take.replaces > 0).then(|| take.at..take.at + take.replaces);
-                let cutting = Cutting::new(sound, &stem(&recording.path)).without_lead(take.lead);
-                self.put(&cutting, &take.spot, take.at, replaces);
-            }
-        });
+        }
+        self.with(|s| s.is_placing = false);
     }
 
     /// Leaves everything as it was. The failed take goes to the Trash.
     pub fn cancel_recording(&'static self) {
         let recording = self.with(|s| {
+            // Too late once it's being put in its place.
+            if s.is_placing || s.phase != Phase::Recording {
+                return None;
+            }
             s.end_take();
             s.recording.take()
         });
@@ -1395,22 +1453,23 @@ impl Desk {
 
     // Getting it out
 
-    /// Asks as what and where to, then saves the selection or everything. Returns whether it was saved.
-    pub fn export(&self) -> bool {
-        let (name, is_part) = self.look(|s| (s.name.clone(), s.now.selection.is_some()));
+    /// Asks as what and where to, then saves the selection, or everything without one or if `whole`.
+    /// Returns whether it was saved.
+    pub fn export(&self, whole: bool) -> bool {
+        let (name, is_part) = self.look(|s| (s.name.clone(), !whole && s.now.selection.is_some()));
         let formats = Format::available();
         let mut buttons: Vec<_> = formats.iter().map(|f| Button::row(f.extension().to_uppercase(), about(*f))).collect();
         buttons.push(Button::cancel());
         let text = if is_part { t("Only the selection is exported.") } else { String::new() };
         let Some(format) = formats.get(Question::new(t("Export as"), text, buttons).wait().button).copied() else { return false };
         let name = format!("{}.{}", tf("%@ edited", &[&name]), format.extension());
-        dialogs::save(&name).is_some_and(|path| self.export_to(&path, format))
+        dialogs::save(&name).is_some_and(|path| self.export_to(&path, format, whole))
     }
 
-    pub fn export_to(&self, path: &Path, format: Format) -> bool {
+    pub fn export_to(&self, path: &Path, format: Format, whole: bool) -> bool {
         let (mix, target, is_all) = self.with(|s| {
             s.exporting = Some(0.0);
-            (s.now.mix.clone(), s.target(), s.now.selection.is_none())
+            (s.now.mix.clone(), if whole { 0..s.count() } else { s.target() }, whole || s.now.selection.is_none())
         });
         let mut part = mix.clone();
         part.crop(target);
@@ -1466,7 +1525,7 @@ impl Sound {
     fn end_take(&mut self) -> Option<Take> {
         self.plays += 1;
         self.player = None;
-        if let Some(before) = self.before.take() {
+        if let Some(before) = self.underneath.take() {
             self.now = before;
         }
         self.phase = if self.take.is_none() { Phase::Empty } else { Phase::Ready };

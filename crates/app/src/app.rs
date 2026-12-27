@@ -155,11 +155,19 @@ pub fn app() -> &'static App {
 }
 
 pub fn start() {
-    let folder = trial::folder().unwrap_or_else(sys::data_folder);
+    let mut folder = trial::folder().unwrap_or_else(sys::data_folder);
     // A trial must not touch what the user has.
-    if trial::name().is_none() && crate::earlier::bring_over(&folder.with_file_name("Talky"), &folder) {
-        // macOS may ask the user whether the new app may read it, which mustn't hold up the start.
-        go(crate::assistant::bring_key_over);
+    if trial::name().is_none() {
+        let old = folder.with_file_name("Talky");
+        let brought = crate::earlier::bring_over(&old, &folder);
+        if !matches!(brought, Ok(false)) {
+            // macOS may ask the user whether the new app may read it, which mustn't hold up the start.
+            go(crate::assistant::bring_key_over);
+        }
+        if brought.is_err() {
+            // The disk may be full. Then everything stays where it is for now, and the next start tries again.
+            folder = old;
+        }
     }
     let (mut preferences, is_known) = Preferences::load(&folder);
     words::choose(preferences.language);

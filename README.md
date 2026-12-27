@@ -73,9 +73,9 @@ Without a signing certificate the app is signed ad hoc, and macOS may ask for bo
 
 In the sound editor: drag a clip by its name to move it, or below the name to select time. Space plays, S splits, ⌫ deletes and closes the gap, ⇧⌫ leaves it, ⌘T adds a track, ⌥R records on a new one, T keeps only the selection, P shortens pauses, N evens out the volume, R records over the selection or at the playhead, ⇧R at the end, A adds a file, ⌘Z undoes, ⌘S exports. H lists the rest. Letters work with any keyboard layout. Recordings can be renamed, and are kept in `~/Library/Application Support/Outloud/Recordings`, on Windows in `%LOCALAPPDATA%\Outloud\Recordings`.
 
-Everything else is under Settings: the shortcut, languages and history first, the rest one step further. The interface speaks Azerbaijani, Chinese (simplified), English, French, German, Japanese, Portuguese (Brazil), Russian, Spanish and Turkish.
+Everything else is under Settings, in tabs: General, Text, While you talk, Shortcuts, Assistant and App. The interface speaks Azerbaijani, Chinese (simplified), English, French, German, Japanese, Portuguese (Brazil), Russian, Spanish and Turkish.
 
-Languages downloaded for translation are macOS's own files, shared by all apps. Settings › Languages lists them with their size, shows them in the Finder and opens System Settings, where they can be removed.
+Languages downloaded for translation are macOS's own files, shared by all apps. Settings › General lists them with their size, shows them in the Finder and opens System Settings, where they can be removed.
 
 Your own model can be a `.gguf` or whisper.cpp `.bin` file with a speech model, and on a Mac also a folder with a multilingual Whisper or a Parakeet TDT for MLX (`.safetensors`).
 

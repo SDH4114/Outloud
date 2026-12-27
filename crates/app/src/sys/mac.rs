@@ -6,7 +6,7 @@ use super::{FrontApp, LoneEvent, Pair, Press, tell_lone};
 use crate::shortcut::{Lone, MAC_CODES, mac_code};
 use block2::RcBlock;
 use dioxus::desktop::tao::{platform::macos::WindowExtMacOS, window::Window};
-use objc2::{class, encode::Encode, encode::Encoding, msg_send, rc::Retained, rc::autoreleasepool, runtime::AnyObject};
+use objc2::{class, encode::Encode, encode::Encoding, msg_send, rc::Retained, rc::autoreleasepool, runtime::{AnyClass, AnyObject, Imp, Sel}, ffi::class_addMethod};
 use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::{
     cell::RefCell,
@@ -46,6 +46,37 @@ fn path_of(url: &NSURL) -> Option<PathBuf> {
 unsafe extern "C" {
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+}
+
+/// The Dock and logging out end the app without its menu, so they too ask about changes to the open sound.
+/// The window library leaves this question to the app unanswered; the answer is added to its delegate.
+pub fn ask_before_ending() {
+    extern "C-unwind" fn should_end(_: &AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+        if !crate::app::app().desk.has_changes() {
+            return 1;
+        }
+        crate::app::app().quit();
+        0
+    }
+    unsafe {
+        let app = application();
+        let delegate: Option<Retained<AnyObject>> = msg_send![&app, delegate];
+        let Some(delegate) = delegate else { return };
+        let answer: extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize = should_end;
+        let class = (delegate.class() as *const AnyClass).cast_mut();
+        // The types: an unsigned number from an object, a selector and an object.
+        class_addMethod(class, objc2::sel!(applicationShouldTerminate:), std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject) -> usize, Imp>(answer), c"Q@:@".as_ptr());
+        // Set anew, or the system wouldn't notice what the delegate can do now.
+        let _: () = msg_send![&app, setDelegate: &*delegate];
+    }
+}
+
+/// Ends the app the way the Dock does.
+#[cfg(feature = "trial")]
+pub fn end_from_outside() {
+    unsafe {
+        let _: () = msg_send![&application(), terminate: null::<AnyObject>()];
+    }
 }
 
 /// Runs `work` on the main thread, soon.

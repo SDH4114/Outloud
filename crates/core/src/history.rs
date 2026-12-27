@@ -70,19 +70,21 @@ impl Entry {
 pub struct History {
     entries: Vec<Entry>,
     path: PathBuf,
+    /// There is a history that could be neither read nor set aside, so nothing may be written over it.
+    is_locked: bool,
 }
 
 impl History {
     /// Opens the history at `path`. A file that can't be read is set aside, never overwritten.
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let entries = fs::read(&path).ok().and_then(|data| {
-            serde_json::from_slice(&data).ok().or_else(|| {
-                let _ = fs::rename(&path, path.with_extension(format!("json.unreadable-{}", Utc::now().timestamp())));
-                None
-            })
-        });
-        Self { entries: entries.unwrap_or_default(), path }
+        let set_aside = || fs::rename(&path, path.with_extension(format!("json.unreadable-{}", Utc::now().timestamp())));
+        let (entries, is_locked) = match fs::read(&path) {
+            Ok(data) => serde_json::from_slice(&data).map_or_else(|_| (vec![], set_aside().is_err()), |entries| (entries, false)),
+            // It may well be whole, and readable the next time.
+            Err(error) => (vec![], error.kind() != io::ErrorKind::NotFound),
+        };
+        Self { entries, path, is_locked }
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -144,6 +146,9 @@ impl History {
     }
 
     fn save(&self) -> io::Result<()> {
+        if self.is_locked {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         write_atomically(&self.path, &serde_json::to_vec(&self.entries)?)
     }
 }
@@ -234,6 +239,16 @@ mod tests {
         history.restore(&[middle.clone()]).unwrap();
         history.restore(&[middle]).unwrap();
         assert_eq!(texts(&history), ["3", "2", "1"]);
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        // A folder in its place can't be read as a file, whoever asks.
+        let path = folder.path().join("history.json");
+        fs::create_dir(&path).unwrap();
+        assert!(History::open(&path).add(entry("new", None), None).is_err());
+        assert!(path.is_dir());
     }
 
     #[test]

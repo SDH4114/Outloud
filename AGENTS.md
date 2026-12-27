@@ -7,7 +7,7 @@ On-device dictation and transcription for the Mac and Windows, for anyone in any
 Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with a multitrack editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history, updates from GitHub. The interface speaks ten languages.
 
 ## Status
-Version 0.8.0 on the branch `rust`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. No release is published and the repository has no remote yet (the user doesn't want anything on GitHub for now), so the app's own updates have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
+Version 0.8.0 on the branch `rust`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. The repository is `SDH4114/Outloud` on GitHub, private since 2026-12-28, with `rust` as its main page. The app's own updates need it public and with a release, and there is none yet, so they have only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
 Mac: checked by driving the app with recorded speech (`scripts/try.sh`). Windows: built on a Mac; recognition on the processor and the system layer's tests ran in CrossOver. **Never run on real Windows**: the window, the microphone, shortcuts and Vulkan are unchecked there.
 The agent can't check a real microphone, the global shortcut or typing into other apps on a Mac: they need permissions only the user can give.
 
@@ -60,12 +60,13 @@ Files wait between batches while someone dictates.
 - Parakeet is offered but not the default: it writes nonsense outside its 25 languages.
 - Languages downloaded for translation belong to macOS: `downloaded_languages` reads the package names in `/System/Library/AssetsV2`. No app can remove them: the files are protected, and `translationd` refuses `_LTTranslator removeLanguages:` without `com.apple.private.translation` (tried on macOS 27.2). So “Remove…” explains and opens System Settings.
 - The settings are tabs that are always in sight, after a list of further pages at the bottom of the first proved unhandy.
-- The first start copies `Application Support/Talky` to `Outloud` and never touches the old one; the key and what the Swift app saved are read under the old identifier.
+- The first start copies `Application Support/Talky` to `Outloud` and never touches the old one; if copying fails, the app works in the old folder that time and tries again at the next start; the key and what the Swift app saved are read under the old identifier.
 - The project's page on amikolabs.com (repository `sdh4114.github.io`) has a demo with its own small Whisper in the browser; it shares no code with the app.
 - Made-up phrases (`TextCleanup.inventions`) are dropped when they are a whole stretch; only subtitle credits and the like are also dropped behind real words.
 - Own models: multilingual Whisper or Parakeet TDT `.safetensors` (Mac), or any speech model transcribe-cpp can read as `.gguf`/`.bin`. Removing one added as a folder never touches the folder.
 - Apple’s translator first, the assistant for pairs it doesn’t know, and the original text with a notice if both fail. Apple’s on-device model doesn’t know Azerbaijani: it returned Russian unchanged.
 - The editor's keys go by key code, not menu shortcuts: single letters mustn't be taken from text fields, and must work in a Russian layout.
+- Everything that ends the app asks `desk.settle()` first, which finishes a recording into the open sound; the Dock and logging out come through `applicationShouldTerminate`, added to tao's delegate (`sys::ask_before_ending`). Asking exports everything, whatever is selected.
 - Sound recordings go straight to a WAV in the app's `Recordings` folder, so nothing is lost on a crash.
 - Settings are saved as one JSON, read over the defaults, so a new setting needs only a default value.
 - ⌥Space by default, the user’s choice; lone modifiers work too. Combinations go through Carbon hot keys, which need no permission.
@@ -85,6 +86,7 @@ Files wait between batches while someone dictates.
 - Windows: `scripts/windows.sh` builds ggml by itself, as the crate leaves out the `lib` Rust looks for. After updating transcribe-cpp delete `target/windows/ggml/ready`. Homebrew's `cargo` has no Windows library; the script uses rustup's.
 - Vulkan in CrossOver goes through MoltenVK, where the models write nonsense: set `GGML_DISABLE_VULKAN=1` there.
 - Ad hoc signing: `mac.sh` sets the requirement to the bundle identifier so that permissions should outlive a rebuild (not verified).
+- `ExtAudioFileDispose` may report success on a full disk, so an exported file is read back before it replaces the old one.
 - MLX compiles its shaders on first use, so the model is warmed at launch.
 - Don't replace the app while it runs, except the way `updates.rs` does it: by renaming, then restarting at once.
 - `sha2` has its `asm` feature on the Mac only; with it the Windows build fails.

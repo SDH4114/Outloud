@@ -2,6 +2,7 @@
 
 use crate::{Cancel, Error, Result, media, store};
 use std::{
+    cell::Cell,
     fs::{self, File},
     io::{self, BufWriter, Seek, Write},
     path::Path,
@@ -42,9 +43,10 @@ pub fn write(mix: &Mix, path: &Path, format: Format, cancel: &Cancel, progress: 
     let work = tempfile::Builder::new().prefix(".outloud-").tempdir_in(folder).map_err(|_| unsaved())?;
     let mut file = work.path().join(format!("sound.{}", format.extension()));
     let channels = if mix.is_mono() { 1 } else { 2 };
-    let mut at = 0;
+    let place = Cell::new(0);
     let mut stereo = vec![];
     let mut next = |out: &mut [f32]| {
+        let at = place.get();
         let count = (out.len() / channels).min(mix.count() - at);
         if cancel.is_cancelled() {
             return 0;
@@ -55,8 +57,8 @@ pub fn write(mix: &Mix, path: &Path, format: Format, cancel: &Cancel, progress: 
         for (i, sample) in out[..count * channels].iter_mut().enumerate() {
             *sample = stereo[if channels == 1 { i * 2 } else { i }].clamp(-1.0, 1.0);
         }
-        at += count;
-        progress(at as f64 / mix.count().max(1) as f64);
+        place.set(at + count);
+        progress((at + count) as f64 / mix.count().max(1) as f64);
         count
     };
     #[cfg(target_os = "macos")]
@@ -65,6 +67,9 @@ pub fn write(mix: &Mix, path: &Path, format: Format, cancel: &Cancel, progress: 
     #[cfg(not(target_os = "macos"))]
     let done = false;
     if !done {
+        cancel.check()?;
+        // The other way may have got somewhere before it failed.
+        place.set(0);
         let wav = work.path().join("plain.wav");
         write_wav(&wav, SoundSource::RATE, channels, &mut next).map_err(|_| unsaved())?;
         cancel.check()?;
