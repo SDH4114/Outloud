@@ -68,6 +68,11 @@ pub fn run() -> ! {
         use dioxus::desktop::tao::platform::macos::WindowBuilderExtMacOS;
         main.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true)
     };
+    #[cfg(windows)]
+    let main = {
+        use dioxus::desktop::tao::{platform::windows::IconExtWindows, window::Icon};
+        main.with_window_icon(Icon::from_resource(1, None).ok())
+    };
     let config = Config::new()
         .with_window(main)
         .with_menu(shell::main_menu())
@@ -102,7 +107,7 @@ fn open_overlay() {
     #[cfg(windows)]
     let builder = {
         use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
-        builder.with_skip_taskbar(true).with_no_redirection_bitmap(true)
+        builder.with_skip_taskbar(true)
     };
     let config = Config::new()
         .with_window(builder)
@@ -304,14 +309,27 @@ static DRAFT: GlobalSignal<String> = Signal::global(String::new);
 #[component]
 fn Dialog() -> Element {
     use_topic(Topic::View);
+    // A list of one, as only lists tell a new question from a changed one. By address: two may ask the same.
     let question = app().look(|v| v.questions.first().cloned());
-    let Some(question) = question else { return rsx! {} };
-    // Told apart by address: two may ask the same.
-    let id = std::sync::Arc::as_ptr(&question.answer).cast::<()>() as usize;
+    let question = question.map(|q| (std::sync::Arc::as_ptr(&q.answer).cast::<()>() as usize, Asked(q)));
+    rsx! { for (id, asked) in question { Ask { key: "{id}", asked } } }
+}
+
+#[derive(Clone)]
+struct Asked(dialogs::Question);
+impl PartialEq for Asked {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0.answer, &other.0.answer)
+    }
+}
+
+#[component]
+fn Ask(asked: Asked) -> Element {
+    let question = asked.0;
     let has_rows = question.buttons.iter().any(|b| b.look == Look::Row);
     rsx! {
         div { class: "scrim",
-            div { key: "{id}-{question.title}", class: "dialog", role: "alertdialog", aria_label: "{question.title}",
+            div { class: "dialog", role: "alertdialog", aria_label: "{question.title}",
                 h2 { "{question.title}" }
                 if !question.text.is_empty() { p { "{question.text}" } }
                 if let Some(start) = question.field.clone() { Draft { start, label: question.title.clone(), hint: question.hint.clone() } }

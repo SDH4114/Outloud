@@ -363,7 +363,8 @@ pub fn PermissionRows() -> Element {
     };
     rsx! {
         {row("Microphone", "To hear you", can_hear, sys::ask_to_hear)}
-        {row("Accessibility", "To type for you and notice the shortcut", can_type, sys::ask_to_type)}
+        // Windows lets every program type.
+        if cfg!(target_os = "macos") { {row("Accessibility", "To type for you and notice the shortcut", can_type, sys::ask_to_type)} }
     }
 }
 

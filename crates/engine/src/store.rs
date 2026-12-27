@@ -167,7 +167,7 @@ fn check_ggml(file: &Path) -> Result<()> {
         // whisper.cpp's own format holds nothing but Whisper.
         b"lmgg" => Ok(()),
         b"GGUF" => {
-            cpp::disable_logging();
+            crate::ggml::prepare();
             let options = cpp::ModelOptions { metadata_only: true, ..Default::default() };
             let model = cpp::Model::load_with(file, &options).map_err(|_| unsupported())?;
             if model.roles().contains(cpp::Role::Asr) { Ok(()) } else { Err(unsupported()) }
@@ -446,6 +446,39 @@ pub fn all() -> Vec<SpeechModel> {
                 "The fastest and smallest, for rough notes", 43, Some(50.1), 65.9),
         ]);
     }
+    // On a Mac these run faster on MLX.
+    if cfg!(not(target_os = "macos")) {
+        models.extend([
+            model("handy-computer/whisper-large-v3-turbo-gguf/whisper-large-v3-turbo-Q4_K_M.gguf", "Whisper Turbo",
+                "Accurate and fast: the best choice for most", 536, Some(13.7), 13.6),
+            model("handy-computer/parakeet-tdt-0.6b-v3-gguf/parakeet-tdt-0.6b-v3-Q4_K_M.gguf", "Parakeet v3",
+                "By NVIDIA. Several times faster than Whisper, for 25 European languages only", 485, Some(7.2), 83.6),
+            model("handy-computer/parakeet-ultra-gguf/parakeet-ultra-Q4_K_M.gguf", "Parakeet Ultra",
+                "v3 trained further by Moondream. Better at mixed languages, just as fast", 486, Some(5.8), 61.5),
+            model("handy-computer/parakeet-tdt-0.6b-v2-gguf/parakeet-tdt-0.6b-v2-Q4_K_M.gguf", "Parakeet v2",
+                "By NVIDIA. English only, as fast as v3", 475, Some(6.0), 68.4),
+            model("handy-computer/whisper-large-v3-turbo-gguf/whisper-large-v3-turbo-Q8_0.gguf", "Whisper Turbo, precise",
+                "Slightly slower, better with less common languages", 886, Some(11.0), 9.7),
+            model("handy-computer/whisper-small-gguf/whisper-small-Q8_0.gguf", "Whisper Small",
+                "Quick and decent in common languages", 270, Some(28.4), 34.8),
+            model("handy-computer/whisper-base-gguf/whisper-base-Q8_0.gguf", "Whisper Base",
+                "Text at once, for simple phrases in common languages", 85, Some(41.1), 83.8),
+            model("handy-computer/whisper-tiny-gguf/whisper-tiny-Q8_0.gguf", "Whisper Tiny",
+                "The fastest and smallest, for rough notes", 46, Some(52.1), 98.5),
+        ]);
+    }
+    models.extend([
+        model("handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/gigaam-multilingual-v2-e2e-rnnt-Q4_K_M.gguf", "GigaAM Multilingual v2",
+            "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia", 465, Some(5.1), 56.3),
+        model("handy-computer/gigaam-v4-e2e-rnnt-gguf/gigaam-v4-e2e-rnnt-Q8_0.gguf", "GigaAM v4",
+            "By Sber. Russian and English only, small and fast", 255, Some(5.4), 78.6),
+        model("handy-computer/cohere-transcribe-2.0-gguf/cohere-transcribe-2.0-Q4_K_M.gguf", "Cohere Transcribe 2.0",
+            "By Cohere. The most accurate in English, for 14 big languages only", 1405, Some(3.7), 40.5),
+        model("handy-computer/cohere-transcribe-2.0-nano-gguf/cohere-transcribe-2.0-nano-Q8_0.gguf", "Cohere Transcribe 2.0 nano",
+            "By Cohere. The same 14 languages, twice as fast", 528, Some(4.6), 77.0),
+        model("handy-computer/Qwen3-ASR-0.6B-gguf/Qwen3-ASR-0.6B-Q8_0.gguf", "Qwen3-ASR",
+            "By Alibaba. For 30 languages, from Chinese to Russian", 850, Some(8.8), 20.5),
+    ]);
     models
 }
 
@@ -460,6 +493,15 @@ pub fn named(id: &str) -> Option<SpeechModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_on_offer_runs_here() {
+        let all = all();
+        assert_eq!(standard().name, "Whisper Turbo");
+        assert!(all.iter().all(|m| split(&m.id).is_some_and(|(_, file)| file.is_some() == m.is_ggml())));
+        assert!(cfg!(target_os = "macos") || all.iter().all(SpeechModel::is_ggml));
+        assert_eq!(all.iter().map(|m| &m.name).collect::<HashSet<_>>().len(), all.len());
+    }
 
     #[test]
     fn ids_are_taken_apart() {

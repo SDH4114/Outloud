@@ -61,6 +61,32 @@ Measured on 27 December in our own MLX port, next to turbo in the same run. 24 c
 
 About seven times faster than turbo, as accurate in English and less so in Russian. An hour of speech takes 47 s, with a memory peak of 1.8 GB. 8-bit gains nothing over 4-bit, so the app doesn't offer it. Outside its 25 European languages v3 writes nonsense (every word wrong in Arabic, Hebrew, Hindi, Japanese, Korean, Turkish and Chinese), which is why turbo stays the default. On the 17 mixed sentences it gets 35% of the Russian ones' words wrong, ultra 25.5%, turbo 10%. Ultra ran at another moment, next to v3 at 83 times real time: they are equally fast.
 
+### ggml models
+
+Measured on 27 December with the Rust engine on Metal, the same 36 clips, any language allowed. These are what the Windows version uses; its own speed hasn't been measured on a real Windows computer. On a Mac the Whisper and Parakeet rows are slower than the same models on MLX.
+
+| Model | Size | Median | Speed | WER en | WER ru | WER az |
+|---|---|---|---|---|---|---|
+| whisper turbo Q4 | 536 MB | 739 ms | 13.6 | 7.4% | 3.7% | 29.9% |
+| whisper turbo Q8 | 886 MB | 1024 ms | 9.7 | 6.0% | 3.7% | 23.4% |
+| whisper small Q8 | 270 MB | 279 ms | 34.8 | 7.8% | 13.4% | 64.1% |
+| whisper base Q8 | 85 MB | 115 ms | 83.8 | 9.2% | 24.5% | 89.6% |
+| whisper tiny Q8 | 46 MB | 72 ms | 98.5 | 14.3% | 35.2% | 106.9% |
+| parakeet v3 Q4 | 485 MB | 123 ms | 83.6 | 6.5% | 7.9% | – |
+| parakeet ultra Q4 | 486 MB | 163 ms | 61.5 | 5.5% | 6.0% | – |
+| parakeet v2 Q4 | 475 MB | 143 ms | 68.4 | 6.0% | – | – |
+| gigaam multilingual v2 Q4 | 465 MB | 177 ms | 56.3 | 6.5% | 3.2% | 5.6% |
+| gigaam v4 Q8 | 255 MB | 131 ms | 78.6 | 5.1% | 5.6% | – |
+| cohere transcribe 2.0 Q4 | 1405 MB | 202 ms | 40.5 | 3.7% | – | – |
+| cohere transcribe 2.0 nano Q8 | 528 MB | 130 ms | 77.0 | 4.6% | – | – |
+| qwen3-asr 0.6B Q8 | 850 MB | 459 ms | 20.5 | 6.9% | 10.6% | – |
+
+A dash is a language the model doesn't know. GigaAM Multilingual is far better than Whisper in Azerbaijani, but these are read sentences from a public set that it may have been trained on. It writes nonsense outside its languages, and on the 17 mixed sentences it takes 5 for another language (turbo none), so turbo stays the default. Canary 1B v2 isn't offered: it can't tell the language, and wrote Russian speech in English.
+
+### The Windows build
+
+Run under CrossOver on the same Mac, processor only, two clips: Parakeet v3 without a mistake, Whisper Tiny with 1 wrong word of 15 in English and 8 of 26 in Russian (macOS: 1 and 10). With Vulkan, which goes through MoltenVK there, shaders failed to compile and the text was nonsense. Whether Vulkan works with a real Windows driver is not known yet; the app falls back to the processor when it fails, and it can be switched off in Settings.
+
 ## Live text
 
 Encoding only the audio plus some silence is quicker than a whole window. With 2 s of silence the model often said everything twice and made more mistakes; from 26 December it is 6 s. All 36 clips, then 17 short sentences mixing two languages (13 with English words read by a Russian, German or Spanish voice, 4 spliced from two voices):

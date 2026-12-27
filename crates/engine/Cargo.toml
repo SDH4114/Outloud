@@ -22,6 +22,7 @@ ureq = { version = "3", features = ["json"] }
 whatlang = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-mlx-rs = "0.34"
+# Its shaders are compiled when first used, and kept by macOS: all of them ahead of time would take 180 MB.
+mlx-rs = { version = "0.34", features = ["metal-jit"] }
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 transcribe-cpp = { version = "0.6", features = ["metal"] }

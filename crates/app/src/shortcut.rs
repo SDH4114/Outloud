@@ -1,7 +1,7 @@
 //! Keys and combinations, as saved, shown and matched. A key goes by the name browsers give its place on the
 //! keyboard (`KeyA`, `Space`), which is the same on all systems and in all layouts.
 
-use crate::{sys, words::t};
+use crate::{sys, words::{t, tf}};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
 
@@ -17,18 +17,16 @@ pub enum Lone {
 }
 
 impl Lone {
-    pub fn label(self) -> &'static str {
-        match self {
-            Lone::RightCommand if cfg!(windows) => "right Win",
-            Lone::RightOption if cfg!(windows) => "right Alt",
-            Lone::RightControl if cfg!(windows) => "right Ctrl",
-            Lone::RightShift if cfg!(windows) => "right Shift",
-            Lone::RightCommand => "right ⌘",
-            Lone::RightOption => "right ⌥",
-            Lone::RightControl => "right ⌃",
-            Lone::RightShift => "right ⇧",
-            Lone::Function => "fn",
-        }
+    pub fn label(self) -> String {
+        let mac = cfg!(target_os = "macos");
+        let key = match self {
+            Lone::RightCommand => if mac { "⌘" } else { "Win" },
+            Lone::RightOption => if mac { "⌥" } else { "Alt" },
+            Lone::RightControl => if mac { "⌃" } else { "Ctrl" },
+            Lone::RightShift => if mac { "⇧" } else { "Shift" },
+            Lone::Function => return "fn".into(),
+        };
+        tf("right %@", &[&key])
     }
 }
 
@@ -119,7 +117,7 @@ impl Shortcut {
 
     pub fn label(&self) -> String {
         match self {
-            Shortcut::Modifier(key) => key.label().into(),
+            Shortcut::Modifier(key) => key.label(),
             Shortcut::Keys { code, modifiers } => modifiers.label() + &name(code),
         }
     }

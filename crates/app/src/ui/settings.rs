@@ -396,6 +396,13 @@ pub fn App() -> Element {
                     title: "Unload the model", info: "Gives its memory back when you don’t dictate. Loading it again takes about half a second.",
                     options: times, value: p.unloads_after, set: move |new| app().set(|p| p.unloads_after = new),
                 }
+                // On a Mac there is only one kind of graphics, and it works.
+                if !MAC {
+                    ToggleRow {
+                        title: "Use the graphics card", info: "Much faster. Turn it off if the text comes out as nonsense.", on: p.uses_graphics,
+                        set: move |on| app().set(|p| p.uses_graphics = on),
+                    }
+                }
                 Row { title: "Version", info: "The version of Talky on this computer.", span { class: "path", {env!("CARGO_PKG_VERSION")} } }
                 Place_ { title: "Data", info: "Your settings, your history and your recordings.", folder: app().folder.clone() }
                 Place_ { title: "Downloaded models", info: "The cache shared by all Hugging Face tools.", folder: store::folder() }

@@ -33,4 +33,28 @@ fn shim() {
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }
 
-fn resources() {}
+fn resources() {
+    println!("cargo:rerun-if-changed=assets/Talky.ico");
+    let mut resource = winresource::WindowsResource::new();
+    resource
+        .set_icon_with_id("assets/Talky.ico", "1")
+        .set("ProductName", "Talky")
+        .set("FileDescription", "Talky")
+        // Today's buttons and dialogs, not those of Windows 95.
+        .set_manifest(
+            r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency><dependentAssembly>
+    <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+  </dependentAssembly></dependency>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
+    <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+    <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+  </windowsSettings></application>
+</assembly>"#,
+        );
+    // Cross-compiled from a Mac, the tools have the target in their names.
+    if std::env::var("HOST").is_ok_and(|h| !h.contains("windows")) {
+        resource.set_windres_path("x86_64-w64-mingw32-windres").set_ar_path("x86_64-w64-mingw32-ar");
+    }
+    resource.compile().expect("the icon and version can be added");
+}

@@ -1,0 +1,56 @@
+#!/bin/bash
+# Builds the Windows app on a Mac: scripts/windows.sh [cargo's options]. The result is in dist/windows.
+# Needs: brew install mingw-w64 cmake shaderc vulkan-headers spirv-headers; rustup target add x86_64-pc-windows-gnu
+set -euo pipefail
+cd "$(dirname "$0")/.."
+target=x86_64-pc-windows-gnu tool=x86_64-w64-mingw32
+export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$PWD/target/windows"
+brew="$(brew --prefix)"
+
+# ggml, on its own: it leaves out the "lib" that Rust looks for on this target, and needs Vulkan's part of the system.
+ggml="$CARGO_TARGET_DIR/ggml"
+if [[ ! -f "$ggml/ready" ]]; then
+    source="$(cargo metadata --format-version 1 --filter-platform "$target" |
+        python3 -c 'import json, os, sys; print(*[os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"] == "transcribe-cpp-sys"])')"
+    # What is built already is kept: Vulkan's shaders take minutes.
+    rm -rf "$ggml/lib"
+    mkdir -p "$ggml"
+    : > "$ggml/none.a"
+    # - Any processor since 2013, whatever this one is.
+    # - GCC doesn't keep the stack aligned the way AVX's aligned moves want it on Windows, and programs crash; unaligned
+    #   ones are as fast.
+    flags="-Wa,-muse-unaligned-vector-move"
+    cmake -S "$source" -B "$ggml/build" -Wno-dev \
+        -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$ggml" \
+        -DCMAKE_C_COMPILER="$tool-gcc" -DCMAKE_CXX_COMPILER="$tool-g++" -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
+        -DTRANSCRIBE_INSTALL=ON -DTRANSCRIBE_BUILD_TESTS=OFF -DTRANSCRIBE_BUILD_EXAMPLES=OFF -DTRANSCRIBE_BUILD_TOOLS=OFF \
+        -DTRANSCRIBE_BUILD_SHARED=OFF -DTRANSCRIBE_USE_OPENMP=OFF -DTRANSCRIBE_USE_SYSTEM_BLAS=OFF -DTRANSCRIBE_VULKAN=ON \
+        -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
+        -DVulkan_INCLUDE_DIR="$brew/include" -DVulkan_LIBRARY="$ggml/none.a" -DVulkan_GLSLC_EXECUTABLE="$brew/bin/glslc" \
+        -DSPIRV-Headers_DIR="$brew/share/cmake/SPIRV-Headers"
+    cmake --build "$ggml/build" --target install --parallel "$(sysctl -n hw.ncpu)"
+    for library in "$ggml"/lib/*.a; do
+        name="$(basename "$library")"
+        [[ "$name" == lib* ]] || mv "$library" "$ggml/lib/lib$name"
+    done
+    # What it wants from vulkan-1.dll, loaded only when first used: a computer without the DLL can still run the app.
+    { echo 'LIBRARY vulkan-1.dll'; echo EXPORTS; "$tool-nm" -u "$ggml/lib/libggml-vulkan.a" | sed -nE 's/^ +U (vk[A-Z][A-Za-z0-9]*)$/\1/p' | sort -u; } > "$ggml/vulkan.def"
+    "$tool-dlltool" -d "$ggml/vulkan.def" -y "$ggml/lib/libvulkan-1.a"
+    touch "$ggml/ready"
+fi
+export TRANSCRIBE_DIR="$ggml"
+
+export CC_x86_64_pc_windows_gnu="$tool-gcc" CXX_x86_64_pc_windows_gnu="$tool-g++" AR_x86_64_pc_windows_gnu="$tool-ar"
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$tool-gcc"
+# No libraries of the compiler's own to ship. C++'s comes last, as ggml needs it.
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-static -C link-arg=-Wl,--start-group,-l:libstdc++.a,-l:libpthread.a,-lmingwex,-lmsvcrt,-lkernel32,--end-group"
+cargo build --release --target "$target" -p talky -p talky-cli "$@"
+
+rm -rf dist/windows
+mkdir -p dist/windows
+cp "$CARGO_TARGET_DIR/$target/release/"talky{,-cli}.exe dist/windows/
+mv dist/windows/talky.exe dist/windows/Talky.exe
+"$tool-strip" dist/windows/*.exe
+# What shows the pages; the browser itself is part of Windows 11.
+cp "$(find "$CARGO_TARGET_DIR/$target/release/build" -path '*/x64/WebView2Loader.dll' | head -1)" dist/windows/
+ls -la dist/windows

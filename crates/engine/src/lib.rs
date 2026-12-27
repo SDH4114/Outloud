@@ -98,11 +98,28 @@ enum Model {
     Mlx(mlx::Mlx),
 }
 
+/// Whether ggml's models may run on the graphics card. Some drivers get them wrong without noticing.
+static ON_GRAPHICS: AtomicBool = AtomicBool::new(true);
+
+/// For models loaded from now on.
+pub fn use_graphics(on: bool) {
+    ON_GRAPHICS.store(on, Relaxed);
+}
+
 impl Engine {
     /// Loads the model and runs it once, so that the first real request doesn't pay for compiling shaders.
     fn load(path: &Path) -> Result<Self> {
+        let on_graphics = ON_GRAPHICS.load(Relaxed);
+        // A graphics card with too little memory or a bad driver fails here at the latest.
+        Self::load_on(path, on_graphics).or_else(|error| match error {
+            Error::Failed(_) if on_graphics && matches!(store::format(path), Ok(store::Format::Ggml(_))) => Self::load_on(path, false),
+            other => Err(other),
+        })
+    }
+
+    fn load_on(path: &Path, on_graphics: bool) -> Result<Self> {
         let model = match store::format(path)? {
-            store::Format::Ggml(file) => Model::Ggml(ggml::Ggml::load(&file)?),
+            store::Format::Ggml(file) => Model::Ggml(ggml::Ggml::load(&file, on_graphics)?),
             #[cfg(target_os = "macos")]
             store::Format::Mlx => Model::Mlx(mlx::Mlx::load(path)?),
             #[cfg(not(target_os = "macos"))]
@@ -115,11 +132,14 @@ impl Engine {
     }
 
     /// How many windows are worth decoding at once.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn batch(&self, options: &DecodeOptions) -> usize {
         match &self.model {
             Model::Ggml(_) => 1,
             #[cfg(target_os = "macos")]
-            Model::Mlx(model) => if model.batches() { options.batch.max(1) } else { 1 },
+            Model::Mlx(model) if model.batches() => options.batch.max(1),
+            #[cfg(target_os = "macos")]
+            Model::Mlx(_) => 1,
         }
     }
 

@@ -84,6 +84,8 @@ pub struct Preferences {
     pub overlay_position: OverlayPosition,
     /// Minutes without use after which the model leaves memory; `None` keeps it.
     pub unloads_after: Option<u64>,
+    /// Off where the graphics card's driver spoils the text.
+    pub uses_graphics: bool,
     pub theme: Theme,
     /// How many dictations, and how many transcripts of files, the history keeps; `None` is all of them.
     pub keeps_last: Option<usize>,
@@ -134,6 +136,7 @@ impl Default for Preferences {
             overlay: OverlayStyle::Live,
             overlay_position: OverlayPosition::Bottom,
             unloads_after: Some(5),
+            uses_graphics: true,
             theme: Theme::System,
             keeps_last: Some(10),
             heard: HashMap::new(),

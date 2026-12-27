@@ -85,6 +85,8 @@ pub static TYPING: AtomicBool = AtomicBool::new(false);
 
 /// Before the interface starts: the first to ask for these events gets them.
 pub fn prepare() {
+    #[cfg(windows)]
+    sys::prepare();
     GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
         sys::on_main(move || hot_key(event.id, event.state == HotKeyState::Pressed));
     }));

@@ -22,10 +22,42 @@ fn failed(error: cpp::Error) -> Error {
     }
 }
 
-impl Ggml {
-    pub fn load(file: &Path) -> Result<Self> {
+/// To be called before anything else of ggml's.
+pub(crate) fn prepare() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
         cpp::disable_logging();
-        let model = cpp::Model::load(file).map_err(|e| Error::Failed(e.to_string()))?;
+        #[cfg(windows)]
+        without_vulkan();
+    });
+}
+
+/// Vulkan comes with the graphics driver. Where there is none, ggml's first call to it would end the program, so it's told
+/// to leave it alone and use the processor.
+#[cfg(windows)]
+fn without_vulkan() {
+    use std::ffi::{c_char, c_int, c_void};
+    unsafe extern "system" {
+        fn LoadLibraryA(name: *const c_char) -> *mut c_void;
+    }
+    unsafe extern "C" {
+        // C keeps its own copy of the environment, which `std::env::set_var` doesn't reach.
+        fn _putenv_s(name: *const c_char, value: *const c_char) -> c_int;
+    }
+    // SAFETY: both are given texts that end in a zero, and this runs once, before ggml reads the variable.
+    unsafe {
+        if LoadLibraryA(c"vulkan-1.dll".as_ptr()).is_null() {
+            _putenv_s(c"GGML_DISABLE_VULKAN".as_ptr(), c"1".as_ptr());
+        }
+    }
+}
+
+impl Ggml {
+    pub fn load(file: &Path, on_graphics: bool) -> Result<Self> {
+        prepare();
+        let backend = if on_graphics { cpp::Backend::Auto } else { cpp::Backend::Cpu };
+        let options = cpp::ModelOptions { backend, ..Default::default() };
+        let model = cpp::Model::load_with(file, &options).map_err(|e| Error::Failed(e.to_string()))?;
         let known = model.capabilities().map_err(failed)?;
         Ok(Self {
             languages: known.languages,
@@ -102,7 +134,11 @@ impl Ggml {
                 run.vocabulary = options.prompt.split([',', '.', '\n']).map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
             }
         }
-        self.session.run(clip, &run).map_err(failed)
+        self.session.run(clip, &run).or_else(|error| match error {
+            // It stopped too early or began to repeat itself. What it had by then is better than nothing.
+            cpp::Error::OutputTruncated { partial: Some(found), .. } | cpp::Error::OutputRepetition { partial: Some(found), .. } => Ok(*found),
+            other => Err(failed(other)),
+        })
     }
 
     fn segments(&self, found: cpp::Transcript, offset: f64, length: f64, splits: bool) -> Vec<Segment> {
@@ -150,6 +186,6 @@ mod tests {
         }
         data.resize(data.len() + 64, 0);
         std::fs::write(file.path(), data).unwrap();
-        assert!(Ggml::load(file.path()).is_err());
+        assert!(Ggml::load(file.path(), true).is_err());
     }
 }

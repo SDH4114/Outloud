@@ -239,6 +239,10 @@ impl App {
         if old.unloads_after != new.unloads_after {
             self.engine_is_idle();
         }
+        if old.uses_graphics != new.uses_graphics {
+            self.speech.unload();
+            go(|| app().warm_up());
+        }
         if old.model != new.model {
             changed(Topic::Models);
             go(|| app().warm_up());
@@ -377,6 +381,7 @@ impl App {
         let id = self.prefer(|p| p.model.clone());
         let Some(path) = self.models.path(&id) else { return false };
         let is_new = self.speech.loaded().as_deref() != Some(&path);
+        talky_engine::use_graphics(self.prefer(|p| p.uses_graphics));
         let start = Instant::now();
         match self.speech.load(&path) {
             Ok(()) => {
