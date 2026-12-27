@@ -1,5 +1,6 @@
 #!/bin/bash
 # Builds the Windows app on a Mac: scripts/windows.sh [cargo's options]. The result is in dist/windows.
+# scripts/windows.sh test builds the app's tests instead and prints where they are, to run on Windows or in CrossOver.
 # Needs: brew install mingw-w64 cmake shaderc vulkan-headers spirv-headers; rustup target add x86_64-pc-windows-gnu
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -44,6 +45,9 @@ export CC_x86_64_pc_windows_gnu="$tool-gcc" CXX_x86_64_pc_windows_gnu="$tool-g++
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$tool-gcc"
 # No libraries of the compiler's own to ship. C++'s comes last, as ggml needs it.
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-static -C link-arg=-Wl,--start-group,-l:libstdc++.a,-l:libpthread.a,-lmingwex,-lmsvcrt,-lkernel32,--end-group"
+if [[ "${1:-}" == test ]]; then
+    exec cargo test --release --no-run --target "$target" -p talky
+fi
 cargo build --release --target "$target" -p talky -p talky-cli "$@"
 
 rm -rf dist/windows
@@ -53,4 +57,8 @@ mv dist/windows/talky.exe dist/windows/Talky.exe
 "$tool-strip" dist/windows/*.exe
 # What shows the pages; the browser itself is part of Windows 11.
 cp "$(find "$CARGO_TARGET_DIR/$target/release/build" -path '*/x64/WebView2Loader.dll' | head -1)" dist/windows/
-ls -la dist/windows
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+zip="dist/Talky-$version-windows.zip"
+rm -f "$zip"
+(cd dist/windows && zip -q "../../$zip" Talky.exe talky-cli.exe WebView2Loader.dll)
+echo "$zip ($(du -h "$zip" | cut -f1 | tr -d ' '))"

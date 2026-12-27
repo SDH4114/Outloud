@@ -617,7 +617,7 @@ impl App {
                 }
             }
             app().end();
-            sys::on_main(|| std::process::exit(0));
+            sys::on_main(|| leave());
         });
     }
 
@@ -639,6 +639,17 @@ pub fn copy_over(file: &Path, target: &Path) -> io::Result<()> {
     fs::set_permissions(new.path(), fs::metadata(file)?.permissions())?;
     new.persist(target)?;
     Ok(())
+}
+
+/// Ends the program at once; `App::end` comes first. An ordinary exit runs ggml's cleaning up, which aborts when a model is
+/// still in memory, and waiting for the model could take as long as the file being transcribed.
+pub fn leave() -> ! {
+    unsafe extern "C" {
+        fn _exit(code: std::ffi::c_int) -> !;
+    }
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    // SAFETY: C's own function, on every system. Settings and history are on disk as soon as they change.
+    unsafe { _exit(0) }
 }
 
 #[cfg(test)]

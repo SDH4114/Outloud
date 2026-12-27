@@ -228,7 +228,7 @@ mod driver {
             "ask-quit" => app.quit(),
             "quit" => {
                 app.end();
-                std::process::exit(0);
+                crate::app::leave();
             }
             _ => println!("Unknown command: {command}"),
         }

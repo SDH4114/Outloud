@@ -88,7 +88,10 @@ pub fn run() -> ! {
             Event::Opened { urls } => shell::open_files(urls.iter().filter_map(|u| u.to_file_path().ok()).collect()),
             #[cfg(target_os = "macos")]
             Event::Reopen { .. } => app().show(None),
-            Event::LoopDestroyed => app().end(),
+            Event::LoopDestroyed => {
+                app().end();
+                crate::app::leave();
+            }
             _ => (),
         });
     dioxus::desktop::launch::launch_virtual_dom(VirtualDom::new(Main), config)

@@ -417,7 +417,7 @@ fn restart() {
             app().end();
             sys::on_main(|| {
                 sys::restart();
-                std::process::exit(0);
+                crate::app::leave();
             });
         }
     });

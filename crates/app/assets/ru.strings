@@ -469,3 +469,4 @@
 "By Alibaba. For 30 languages, from Chinese to Russian" = "От Alibaba. 30 языков, от китайского до русского";
 "Use the graphics card" = "Использовать видеокарту";
 "Much faster. Turn it off if the text comes out as nonsense." = "Намного быстрее. Выключи, если вместо текста выходит бессмыслица.";
+"Talky needs Microsoft’s WebView2 to draw its window, and this computer doesn’t have it. Open the page to download it?" = "Чтобы показать своё окно, Talky нужен WebView2 от Microsoft, а на этом компьютере его нет. Открыть страницу загрузки?";

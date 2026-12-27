@@ -1,7 +1,7 @@
 //! Windows' side: `mac.rs` with the same functions. What only the Mac has says so.
 
 use super::{FrontApp, LoneEvent, Pair, Press, tell_lone};
-use crate::{app::app, shell, shortcut::Lone};
+use crate::{app::app, shell, shortcut::Lone, words::t};
 use dioxus::desktop::tao::{platform::windows::WindowExtWindows, window::Window};
 use std::{
     cell::RefCell,
@@ -54,7 +54,8 @@ use windows::{
             WindowsAndMessaging::{
                 ASFW_ANY, AllowSetForegroundWindow, CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
                 FindWindowExW, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-                GetWindowTextLengthW, GetWindowThreadProcessId, HHOOK, HWND_MESSAGE, HWND_TOPMOST, IsWindowVisible, KBDLLHOOKSTRUCT, MSG,
+                GetWindowTextLengthW, GetWindowThreadProcessId, HHOOK, HWND_MESSAGE, HWND_TOPMOST, IDYES, IsWindowVisible, KBDLLHOOKSTRUCT, MB_ICONINFORMATION, MB_YESNO, MSG,
+                MessageBoxW,
                 PostMessageW, PostThreadMessageW, RegisterClassW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW,
                 SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINDOW_STYLE,
                 WM_APP, WM_COPYDATA, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -128,6 +129,15 @@ pub fn prepare() {
         hand_over(&files);
         std::process::exit(0);
     }
+    need_pages();
+    listen();
+    if !files.is_empty() {
+        on_main(move || open_all(files));
+    }
+}
+
+/// Makes the window that `on_main` sends to.
+fn listen() {
     unsafe {
         let class = WNDCLASSW {
             lpfnWndProc: Some(received),
@@ -141,9 +151,19 @@ pub fn prepare() {
         );
         MESSAGES.store(window.expect("a window for messages can always be made").0 as isize, Relaxed);
     }
-    if !files.is_empty() {
-        on_main(move || open_all(files));
+}
+
+/// The interface is drawn by WebView2, which Windows 11 has and an old Windows 10 may not.
+fn need_pages() {
+    if dioxus::desktop::wry::webview_version().is_ok() {
+        return;
     }
+    let text = t("Talky needs Microsoft’s WebView2 to draw its window, and this computer doesn’t have it. Open the page to download it?");
+    let answer = unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Talky"), MB_YESNO | MB_ICONINFORMATION) };
+    if answer == IDYES {
+        launch("https://developer.microsoft.com/microsoft-edge/webview2/#download");
+    }
+    std::process::exit(1);
 }
 
 /// Takes the mark that says Talky is running. It goes away with this program.
@@ -742,4 +762,92 @@ pub fn log(text: &str) {
     }
     let text = wide(format!("Talky: {text}\n"));
     unsafe { OutputDebugStringW(PCWSTR(text.as_ptr())) };
+}
+
+/// These need a desktop: Windows itself, or CrossOver (scripts/windows.sh test).
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyWindow, ES_MULTILINE, GetWindowTextW, PM_REMOVE, PeekMessageW, SetForegroundWindow, TranslateMessage, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    };
+
+    fn pump(time: u64) {
+        let start = Instant::now();
+        let mut message = MSG::default();
+        while start.elapsed() < Duration::from_millis(time) {
+            while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe {
+                    let _ = TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// One test, as there is one clipboard and one keyboard.
+    #[test]
+    fn the_system_does_what_it_is_asked() {
+        listen();
+
+        // Work for the main thread arrives, in order.
+        let (sender, results) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for i in 0..3 {
+                let sender = sender.clone();
+                on_main(move || sender.send(i).unwrap());
+            }
+        });
+        pump(200);
+        assert_eq!(results.try_iter().collect::<Vec<_>>(), [0, 1, 2]);
+
+        // The clipboard, and putting back what was there.
+        copy("before\nПривет, dünya 😀", false);
+        assert_eq!(clipboard_text().as_deref(), Some("before\nПривет, dünya 😀"));
+        let (kept, count) = (clipboard(), clipboard_count());
+        copy("passing", true);
+        assert_ne!(clipboard_count(), count);
+        assert_eq!(clipboard_text().as_deref(), Some("passing"));
+        restore(kept);
+        assert_eq!(clipboard_text().as_deref(), Some("before\nПривет, dünya 😀"));
+
+        // Typing into a field, in any alphabet; a line break doesn't send.
+        let field = unsafe {
+            let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | WINDOW_STYLE(ES_MULTILINE as u32);
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("EDIT"), w!(""), style, 50, 50, 400, 200, None, None, None, None).unwrap()
+        };
+        let _ = unsafe { SetForegroundWindow(field) };
+        pump(300);
+        let typed = std::thread::spawn(|| {
+            type_keys(&[Keystroke::Text("Привет, ə ß 😀".into()), Keystroke::LineBreak, Keystroke::Text("two".into())], &|| false)
+        });
+        pump(700);
+        assert!(typed.join().unwrap());
+        let mut text = [0u16; 100];
+        let length = unsafe { GetWindowTextW(field, &mut text) } as usize;
+        assert_eq!(String::from_utf16_lossy(&text[..length]), "Привет, ə ß 😀\r\ntwo");
+        assert_eq!(clipboard_text().as_deref(), Some("before\nПривет, dünya 😀"));
+        assert!(front_app(true).id.is_some_and(|id| id.ends_with(".exe")));
+        let _ = unsafe { DestroyWindow(field) };
+
+        // The rest answers without harm.
+        assert!(!languages().is_empty());
+        assert!(can_hear());
+        open_apps();
+        assert!(data_folder().ends_with("Talky"));
+        if let Some(volume) = mute() {
+            unmute(volume);
+        }
+        watch_lone(true);
+        assert_ne!(LISTENER.load(Relaxed), 0);
+        watch_lone(false);
+
+        let before = starts_at_login();
+        start_at_login(true).unwrap();
+        assert!(starts_at_login());
+        start_at_login(false).unwrap();
+        assert!(!starts_at_login());
+        assert!(!before, "this test switched off opening at login; switch it on again in Settings");
+    }
 }

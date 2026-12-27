@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds dist/mac/Talky.app: scripts/mac.sh [trial]
-# A trial build can be driven by scripts/trial.sh.
+# A trial build can be driven by scripts/try.sh.
 # Signed with $TALKY_IDENTITY, or ad hoc. An ad hoc app is normally known to macOS by its exact bytes, and loses
 # its permissions on every rebuild; the requirement below makes it known by its identifier instead.
 set -euo pipefail
