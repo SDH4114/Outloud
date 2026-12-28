@@ -1,0 +1,13 @@
+[package]
+name = "outloud-tiny"
+description = "Runs TinyASR's models for Outloud, as a program of its own."
+version.workspace = true
+edition.workspace = true
+# Not the licence of the rest: TinyASR is under it. That's why this is a separate program, which the app only talks to.
+license = "GPL-3.0-or-later"
+
+[dependencies]
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tinyasr = "=0.1.0"

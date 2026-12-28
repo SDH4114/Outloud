@@ -374,9 +374,9 @@ pub fn Progress(share: Option<f64>) -> Element {
 pub fn PermissionRows() -> Element {
     use_topic(Topic::View);
     let (can_hear, can_type) = app().look(|v| (v.can_hear, v.can_type));
-    let row = |title: &str, why: &str, granted: bool, ask: fn()| {
+    let row = |title: &str, why: &str, missing: &str, granted: bool, ask: fn()| {
         rsx! {
-            Row { title, note: t(why),
+            Row { title, note: t(if granted { why } else { missing }),
                 if granted {
                     span { class: "good", Icon { name: "circle-check" } {t("Allowed")} }
                 } else {
@@ -386,9 +386,10 @@ pub fn PermissionRows() -> Element {
         }
     };
     rsx! {
-        {row("Microphone", "To hear you", can_hear, sys::ask_to_hear)}
+        {row("Microphone", "To hear you", "To hear you", can_hear, sys::ask_to_hear)}
         // Windows lets every program type.
-        if cfg!(target_os = "macos") { {row("Accessibility", "To type for you and notice the shortcut", can_type, sys::ask_to_type)} }
+        if cfg!(target_os = "macos") { {row("Accessibility", "To type for you and notice the shortcut",
+            "To type for you and notice the shortcut. If it’s on in System Settings already, remove Outloud from that list and add it again.", can_type, sys::ask_to_type)} }
     }
 }
 

@@ -1,4 +1,5 @@
 " · press again to finish" = " · もう一度押すと終了";
+"%@ didn’t reach Outloud. The system or another app may be taking it: choose another shortcut below." = "%@ が Outloud に届きませんでした。システムかほかのアプリが使っている可能性があります。下で別のショートカットを選んでください。";
 "%@ What you said is kept on the Sound page." = "%@ 話した内容は「サウンド」ページに残っています。";
 "%@ cancels" = "%@ でキャンセル";
 "%@ downloaded" = "%@ ダウンロード済み";
@@ -77,12 +78,15 @@
 "By NVIDIA. Several times faster than Whisper, for 25 European languages only" = "NVIDIA 製。Whisper の数倍速く、ヨーロッパの 25 言語のみ";
 "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia" = "Sber 製。ヨーロッパ、コーカサス、中央アジアの 21 言語で速く非常に正確";
 "By Sber. Russian and English only, small and fast" = "Sber 製。ロシア語と英語のみ、小さく速い";
+"By Telegram. 75 languages, about 35 MB for each group you speak" = "Telegram 製。75言語、話す言語グループごとに約35 MB";
 "Cancel" = "キャンセル";
 "Cancelled" = "キャンセルしました";
 "Can’t translate %@. It needs an assistant that knows both" = "%@ を翻訳できません。両方に対応するアシスタントが必要です";
 "Centre" = "中央";
 "Changes the selected text as you ask. Needs an assistant." = "選択した文章を、話したとおりに変更します。アシスタントが必要です。";
 "Check now" = "今すぐ確認";
+"Check Permissions…" = "許可を確認…";
+"Check" = "確認";
 "Choose a folder for the inbox in Settings" = "設定でメモのフォルダを選んでください";
 "Choose a folder" = "フォルダを選択";
 "Choose an assistant in Settings to edit by voice" = "声で編集するには、設定でアシスタントを選んでください";
@@ -309,6 +313,7 @@
 "Play or pause" = "再生／一時停止";
 "Play sounds on" = "音の出力先";
 "Playback" = "再生";
+"Press %@ now" = "今 %@ を押してください";
 "Press" = "キー";
 "Press it again to finish. Drop a video or audio file anywhere here to get its text." = "もう一度押すと終わります。動画か音声ファイルをここにドロップするとテキストになります。";
 "Press keys…" = "キーを押してください…";
@@ -461,9 +466,11 @@
 "To download" = "ダウンロード可能";
 "To hear you" = "声を聞くため";
 "To inbox" = "メモへ";
+"To start dictating in any app" = "どのアプリでも音声入力を始めるため";
 "To the end" = "最後へ";
 "To the start" = "最初へ";
 "To type for you and notice the shortcut" = "代わりに入力し、ショートカットに気づくため";
+"To type for you and notice the shortcut. If it’s on in System Settings already, remove Outloud from that list and add it again." = "代わりに入力し、ショートカットに気づくため。システム設定ですでにオンの場合は、リストから Outloud を削除して追加し直してください。";
 "Today" = "今日";
 "Top" = "上";
 "Track %@" = "トラック %@";
@@ -517,6 +524,7 @@
 "Without it, open Outloud again to get its window back." = "オフの場合、もう一度 Outloud を開くとウインドウが戻ります。";
 "Word" = "単語";
 "Words" = "単語";
+"Works" = "動作しています";
 "Yesterday" = "昨日";
 "You can also download it from its page." = "公開ページからもダウンロードできます。";
 "You have %@. Outloud restarts by itself; your history and settings stay." = "現在のバージョンは %@ です。Outloud は自動で再起動し、履歴と設定は残ります。";
@@ -548,3 +556,4 @@
 "“%@” isn’t complete. Download it again." = "“%@”は不完全です。もう一度ダウンロードしてください。";
 "↩" = "↩";
 "⌘↩" = "⌘↩";
+"⚠ A permission is missing…" = "⚠ 許可が足りません…";

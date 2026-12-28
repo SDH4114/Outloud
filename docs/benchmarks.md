@@ -83,6 +83,16 @@ Measured on 27 December with the Rust engine on Metal, the same 36 clips, any la
 
 A dash is a language the model doesn't know. GigaAM Multilingual is far better than Whisper in Azerbaijani, but these are read sentences from a public set that it may have been trained on. It writes nonsense outside its languages, and on the 17 mixed sentences it takes 5 for another language (turbo none), so turbo stays the default. Canary 1B v2 isn't offered: it can't tell the language, and wrote Russian speech in English.
 
+### TinyASR
+
+Measured on 29 December through `outloud-tiny`, on the processor (4 threads), while other apps were compiling: the speed is what it reached in the quieter runs, and fell to a third of that in the others. The same 36 clips.
+
+| Model | Size | Median | Speed | WER en | WER ru | WER az |
+|---|---|---|---|---|---|---|
+| en-ru-uk and tr-az | 71 MB | 143 ms | 60.8 | 8.8% | 9.7% | 9.5% |
+
+No clip was taken for another language, whether three were allowed or any. In Azerbaijani it makes a third of turbo's mistakes, in Russian twice as many. On the 17 mixed sentences 19% of the Russian ones' words are wrong when ru, en, de and es are allowed (turbo 10%), and `live` rewrites 9% of the words shown. It reads a window in one language, so recordings that switch are bad: 43.8% on the nine of them (turbo 15.3%). Speech in a language that isn't among those chosen gives no text at all. So turbo stays the default.
+
 ### The Windows build
 
 Run under CrossOver on the same Mac, processor only, two clips: Parakeet v3 without a mistake, Whisper Tiny with 1 wrong word of 15 in English and 8 of 26 in Russian (macOS: 1 and 10). With Vulkan, which goes through MoltenVK there, shaders failed to compile and the text was nonsense. Whether Vulkan works with a real Windows driver is not known yet; the app falls back to the processor when it fails, and it can be switched off in Settings.

@@ -245,7 +245,9 @@ impl crate::app::App {
         }
         go(move || {
             // It may be here already, and only have failed to load: a file of the user's own can't be downloaded at all.
-            let result = store::local(&id).map_or_else(|| store::download(&id, &cancel, &mut |share| {
+            let languages = app().languages();
+            let here = store::local(&id).filter(|_| !store::lacks(&id, &languages));
+            let result = here.map_or_else(|| store::download(&id, &languages, &cancel, &mut |share| {
                 // Reported many times a second; only whole percents show.
                 let share = State::Downloading((share * 100.0).floor() / 100.0);
                 if !cancel.is_cancelled() && app().models.state(&id) != share {
@@ -258,8 +260,12 @@ impl crate::app::App {
             }
             let state = match &result {
                 Ok(path) => State::Ready(path.clone()),
-                Err(error) => State::Failed(describe(error)),
+                // Without the new languages it still knows the old ones.
+                Err(error) => store::local(&id).map_or_else(|| State::Failed(describe(error)), State::Ready),
             };
+            if let (Err(error), State::Ready(_)) = (&result, &state) {
+                app().alert(describe(error));
+            }
             app().models.change(|s| {
                 s.downloads.remove(&id);
                 s.states.insert(id.clone(), state);
@@ -274,12 +280,20 @@ impl crate::app::App {
         });
     }
 
+    /// The model in use may need more files for the languages spoken now.
+    pub fn fetch_languages(&'static self) {
+        let id = self.prefer(|p| p.model.clone());
+        if store::lacks(&id, &self.languages()) {
+            self.download_model(&id);
+        }
+    }
+
     pub fn cancel_download(&self, id: &str) {
         self.models.change(|s| {
             if let Some(cancel) = s.downloads.remove(id) {
                 cancel.cancel();
             }
-            s.states.insert(id.into(), State::Missing);
+            s.states.insert(id.into(), store::local(id).map_or(State::Missing, State::Ready));
             s.wanted.take_if(|w| w == id);
         });
     }

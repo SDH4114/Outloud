@@ -7,7 +7,7 @@ On-device dictation and transcription for the Mac and Windows, for anyone in any
 Hold a key and talk: live text in an overlay, final text typed into the front app. Video/audio files to text with times, export and a way back to the original file. A sound page for just playing or recording, with a multitrack editor. Speaking one language and typing another. A model store with measured accuracy and speed, plus the user’s own models. Voice inbox into a daily note, voice editing, snippets, per-app styles, project words, history, updates from GitHub. The interface speaks ten languages.
 
 ## Status
-Version 1.0.0 on the branch `rust`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. The repository is `SDH4114/Outloud` on GitHub, public since 2026-12-28, with `rust` as its main page. The release v1.0.0 has the builds for both systems. The app's own updates and the download links need it to stay public. Installing an update has only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
+Version 1.1.0 on the branch `main`: everything in Rust, with a Windows build. It was called Talky up to 0.7 and is Outloud since 2026-12-27, by the user's choice. The repository is `SDH4114/Outloud` on GitHub, public since 2026-12-28; `rust` was its main branch until 1.1.0. The release v1.1.0 has the builds for both systems. The app's own updates and the download links need it to stay public. Installing an update has only been tried against a local server. The Swift app, 0.5.0, is in daily use by its author and stays in the repository (`Core/`, `Sources/`, `Resources/`, `Package.swift`) until they agree to drop it; it keeps the name Talky, and don't add to it.
 Mac: checked by driving the app with recorded speech (`scripts/try.sh`). Windows: built on a Mac; recognition on the processor and the system layer's tests ran in CrossOver. **Never run on real Windows**: the window, the microphone, shortcuts and Vulkan are unchecked there.
 The agent can't check a real microphone, the global shortcut or typing into other apps on a Mac: they need permissions only the user can give.
 
@@ -19,8 +19,8 @@ Rust 2024. Interface: Dioxus 0.7 desktop (a system web view: WebKit, WebView2) w
 - `crates/engine/`: `mlx/` (Mac only), `ggml.rs`, `worker.rs` (`Speech`: one thread owns the model), `store.rs` (models on offer, downloads), `media.rs`, `writer.rs` (export).
 - `crates/app/`: the app. `app.rs` ties it together, `dictation.rs`, `files.rs`, `desk.rs` (sound editor), `updates.rs` (looks for a new version and installs it), `shell.rs` (windows, tray, hot keys), `prefs.rs`, `earlier.rs` (takes data over from Talky), `trial.rs`; `ui/` the pages; `sys/mac.rs` and `sys/windows.rs` have the same functions; `assets/` CSS, icons, `strings/` (a file for each language of the interface), `mac/` (the few strings macOS reads), `logo/` (the drawings the icons are made from), `languages.tsv` (names of languages).
 - `crates/cli/`: `outloud-cli`, to transcribe and benchmark.
+- `crates/tiny/`: `outloud-tiny`, a program of its own that runs TinyASR for `engine/src/tiny.rs`: requests in JSON with the sound after them, answers in JSON. GPL.
 - `.cargo/mac.cmake`, `scripts/`, `docs/` (benchmarks, design, plan).
-- `hand/`: a third-party app kept locally for reference. Git-ignored; copy no code from it and don't name it in the app.
 
 ## Architecture
 Shortcut → `shell` → `PressLogic` → `dictation`. The recorder collects 16 kHz mono. The preview decodes the unfinished stretch over and over into `LiveText`, and decodes a stretch for good once a pause ends it. On release only the tail is left; then cleanup, snippets, translation, style, history, `typist`.
@@ -49,6 +49,8 @@ Files wait between batches while someone dictates.
 
 ## Decisions
 - MLX on the Mac only, by the user's wish; ggml elsewhere. On a Mac the store shows only the ggml models that MLX lacks.
+- TinyASR is GPL, so it is never linked into the app: `outloud-tiny` runs beside it. In the store it is one model, whose files are fetched for the languages chosen in Settings, or the likely ones (`store::lacks`, `App::fetch_languages`).
+- The Permissions card is always in Settings, and in the tray’s menu. It also lets one try the shortcut: macOS lets several apps register the same one and reports no conflict (tried: also with `kEventHotKeyExclusive`), so `View::taken` misses most of them.
 - Own Whisper decoder on MLX: checks the language of each phrase, which nothing ready-made does.
 - GigaAM Multilingual is the best in Azerbaijani by far, yet turbo stays the default: outside its 21 languages it writes nonsense.
 - Canary isn't offered: it can't tell the language and translated Russian speech into English.
@@ -59,7 +61,7 @@ Files wait between batches while someone dictates.
 - Never favour the last dictated language: it turned accented English into Russian. See `docs/benchmarks.md`.
 - Parakeet is offered but not the default: it writes nonsense outside its 25 languages.
 - Languages downloaded for translation belong to macOS: `downloaded_languages` reads the package names in `/System/Library/AssetsV2`. No app can remove them: the files are protected, and `translationd` refuses `_LTTranslator removeLanguages:` without `com.apple.private.translation` (tried on macOS 27.2). So “Remove…” explains and opens System Settings.
-- The settings are tabs that are always in sight, after a list of further pages at the bottom of the first proved unhandy.
+- The settings are tabs that are always in sight, after a list of further pages at the bottom of the first proved inconvenient.
 - The first start copies `Application Support/Talky` to `Outloud` and never touches the old one; if copying fails, the app works in the old folder that time and tries again at the next start; the key and what the Swift app saved are read under the old identifier.
 - The project's page on amikolabs.com (repository `sdh4114.github.io`) has a demo with its own small Whisper in the browser; it shares no code with the app.
 - Made-up phrases (`TextCleanup.inventions`) are dropped when they are a whole stretch; only subtitle credits and the like are also dropped behind real words.
@@ -84,6 +86,8 @@ Files wait between batches while someone dictates.
 - “um” is only dropped in languages where it isn't a word (it is in German and Portuguese).
 
 ## Gotchas
+- In a debug build TinyASR needs `cargo build -p outloud-tiny` too: the app looks for the program beside itself.
+- `log` in zsh is a builtin: use `/usr/bin/log show`. The app’s own lines are of the kind “info”, which macOS soon forgets.
 - MLX and ggml both define `gguf_get_key`; `.cargo/mac.cmake` renames ggml's. Without it reading a GGUF file crashes.
 - An ordinary `exit` with a ggml model in memory aborts: leave through `app::leave`.
 - WebKit stops drawing hidden or covered windows: the overlay is always on screen, transparent. Pictures from a trial are white while the screen is locked; read the page with the trial's `js` instead.

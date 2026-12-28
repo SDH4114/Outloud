@@ -9,6 +9,7 @@ mod media_mac;
 #[cfg(target_os = "macos")]
 mod mlx;
 pub mod store;
+mod tiny;
 mod worker;
 pub mod writer;
 
@@ -94,6 +95,7 @@ struct Engine {
 
 enum Model {
     Ggml(ggml::Ggml),
+    Tiny(tiny::Tiny),
     #[cfg(target_os = "macos")]
     Mlx(mlx::Mlx),
 }
@@ -120,6 +122,7 @@ impl Engine {
     fn load_on(path: &Path, on_graphics: bool) -> Result<Self> {
         let model = match store::format(path)? {
             store::Format::Ggml(file) => Model::Ggml(ggml::Ggml::load(&file, on_graphics)?),
+            store::Format::Tiny => Model::Tiny(tiny::Tiny::load(path)?),
             #[cfg(target_os = "macos")]
             store::Format::Mlx => Model::Mlx(mlx::Mlx::load(path)?),
             #[cfg(not(target_os = "macos"))]
@@ -135,7 +138,7 @@ impl Engine {
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn batch(&self, options: &DecodeOptions) -> usize {
         match &self.model {
-            Model::Ggml(_) => 1,
+            Model::Ggml(_) | Model::Tiny(_) => 1,
             #[cfg(target_os = "macos")]
             Model::Mlx(model) if model.batches() => options.batch.max(1),
             #[cfg(target_os = "macos")]
@@ -146,6 +149,7 @@ impl Engine {
     fn decode(&mut self, samples: &[f32], windows: &[Range<usize>], options: &DecodeOptions, cancel: &Cancel) -> Result<Heard> {
         match &mut self.model {
             Model::Ggml(model) => model.decode(samples, windows, options, cancel),
+            Model::Tiny(model) => model.decode(samples, windows, options, cancel),
             #[cfg(target_os = "macos")]
             Model::Mlx(model) => model.decode(samples, windows, options, cancel),
         }

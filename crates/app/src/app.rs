@@ -109,6 +109,17 @@ impl Place {
     }
 }
 
+/// Whether the shortcut reaches us. The system lets several apps ask for the same one, and tells none of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Heard {
+    #[default]
+    Untried,
+    /// It should be pressed now; since when.
+    Waiting(Instant),
+    Yes,
+    No,
+}
+
 pub struct View {
     pub place: Place,
     /// The transcript that is open.
@@ -119,6 +130,7 @@ pub struct View {
     pub can_hear: bool,
     /// Shortcuts another app has already taken.
     pub taken: HashSet<Purpose>,
+    pub shortcut: Heard,
     /// Languages to translate into.
     pub targets: Vec<String>,
 }
@@ -206,6 +218,7 @@ pub fn start() {
             can_type: sys::can_type(),
             can_hear: sys::can_hear(),
             taken: HashSet::new(),
+            shortcut: Heard::Untried,
             targets: vec![],
         }),
         models: Models::default(),
@@ -257,6 +270,7 @@ impl App {
         let shortcuts = |p: &Preferences| (p.dictate.clone(), p.inbox.clone(), p.edit.clone(), p.cancel.clone(), p.press_mode);
         if shortcuts(&old) != shortcuts(&new) {
             shell::register_shortcuts();
+            self.view(|v| v.shortcut = Heard::Untried);
         }
         if old.theme != new.theme {
             shell::apply_theme();
@@ -274,6 +288,9 @@ impl App {
         if old.model != new.model {
             changed(Topic::Models);
             go(|| app().warm_up());
+        }
+        if old.model != new.model || old.languages != new.languages {
+            go(|| app().fetch_languages());
         }
         if old.assistant != new.assistant {
             go(|| app().find_translations());
@@ -321,6 +338,11 @@ impl App {
         all.sort();
         all.dedup();
         all
+    }
+    /// The languages a model has to know: those chosen, or else those that are likely.
+    pub fn languages(&self) -> Vec<String> {
+        let chosen = self.prefer(|p| p.languages.clone());
+        if chosen.is_empty() { self.familiar_languages() } else { chosen }
     }
     /// Languages to translate into, by name.
     pub fn translations(&self) -> Vec<String> {
@@ -622,20 +644,40 @@ impl App {
 
     // Permissions
 
-    /// The system doesn't announce changes to these, so look now and then while one is missing.
+    /// The system doesn't announce changes to these, so look now and then; more often while one is missing.
     fn watch_permissions(&self) {
         loop {
             let (could_type, could_hear) = self.look(|v| (v.can_type, v.can_hear));
-            if could_type && could_hear {
-                return;
-            }
-            thread::sleep(Duration::from_secs(1));
+            thread::sleep(Duration::from_secs(if could_type && could_hear { 5 } else { 1 }));
             let (can_type, can_hear) = (sys::can_type(), sys::can_hear());
             if (can_type, can_hear) != (could_type, could_hear) {
                 self.view(|v| (v.can_type, v.can_hear) = (can_type, can_hear));
                 shell::register_shortcuts();
             }
         }
+    }
+
+    /// Waits for the shortcut for dictation, which does nothing else meanwhile.
+    pub fn check_shortcut(&'static self) {
+        if self.dictation.busy_with().is_some() {
+            return;
+        }
+        let waiting = Heard::Waiting(Instant::now());
+        self.view(|v| v.shortcut = waiting);
+        go(move || {
+            thread::sleep(Duration::from_secs(8));
+            if app().look(|v| v.shortcut == waiting) {
+                app().view(|v| v.shortcut = Heard::No);
+            }
+        });
+    }
+    /// A shortcut was pressed. Returns whether that was only for the check.
+    pub fn is_checked_by(&self, purpose: Purpose) -> bool {
+        let is_check = purpose == Purpose::Dictate && self.look(|v| matches!(v.shortcut, Heard::Waiting(_)));
+        if is_check {
+            self.view(|v| v.shortcut = Heard::Yes);
+        }
+        is_check
     }
 
     pub fn ask_to_type(&self) {

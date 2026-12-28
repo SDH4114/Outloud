@@ -1,5 +1,6 @@
 /* scripts/words.py finds what is missing here. */
 " · press again to finish" = " · нажми ещё раз, чтобы закончить";
+"%@ didn’t reach Outloud. The system or another app may be taking it: choose another shortcut below." = "%@ не доходит до Outloud. Возможно, его забирает система или другое приложение: выбери ниже другое сочетание.";
 "%@ What you said is kept on the Sound page." = "%@ Сказанное сохранено на странице «Звук».";
 "%@ cancels" = "%@ — отмена";
 "%@ downloaded" = "Скачано %@";
@@ -78,12 +79,15 @@
 "By NVIDIA. Several times faster than Whisper, for 25 European languages only" = "От NVIDIA. В разы быстрее Whisper, 25 языков Европы";
 "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia" = "От Сбера. Быстрая и очень точная, 21 язык Европы, Кавказа и Средней Азии";
 "By Sber. Russian and English only, small and fast" = "От Сбера. Только русский и английский, маленькая и быстрая";
+"By Telegram. 75 languages, about 35 MB for each group you speak" = "От Telegram. 75 языков, около 35 МБ на каждую группу твоих";
 "Cancel" = "Отмена";
 "Cancelled" = "Отменено";
 "Can’t translate %@. It needs an assistant that knows both" = "Не получается перевести %@. Нужен ассистент, который знает оба языка";
 "Centre" = "По центру";
 "Changes the selected text as you ask. Needs an assistant." = "Меняет выделенный текст так, как скажешь. Нужен ассистент.";
 "Check now" = "Проверить";
+"Check Permissions…" = "Проверить разрешения…";
+"Check" = "Проверить";
 "Choose a folder for the inbox in Settings" = "Выбери папку для входящих в настройках";
 "Choose a folder" = "Выбрать папку";
 "Choose an assistant in Settings to edit by voice" = "Для правки голосом выбери ассистента в настройках";
@@ -310,6 +314,7 @@
 "Play or pause" = "Играть или пауза";
 "Play sounds on" = "Куда играть звуки";
 "Playback" = "Воспроизведение";
+"Press %@ now" = "Нажми сейчас %@";
 "Press" = "Нажми";
 "Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Нажми ещё раз, чтобы закончить. Перетащи сюда видео или аудио, чтобы получить текст.";
 "Press keys…" = "Нажми клавиши…";
@@ -462,9 +467,11 @@
 "To download" = "Можно скачать";
 "To hear you" = "Чтобы слышать тебя";
 "To inbox" = "Во входящие";
+"To start dictating in any app" = "Чтобы начинать диктовку в любом приложении";
 "To the end" = "В конец";
 "To the start" = "В начало";
 "To type for you and notice the shortcut" = "Чтобы печатать за тебя и замечать сочетание";
+"To type for you and notice the shortcut. If it’s on in System Settings already, remove Outloud from that list and add it again." = "Чтобы печатать за тебя и замечать сочетание. Если в Системных настройках уже включено, убери Outloud из списка и добавь заново.";
 "Today" = "Сегодня";
 "Top" = "Сверху";
 "Track %@" = "Дорожка %@";
@@ -518,6 +525,7 @@
 "Without it, open Outloud again to get its window back." = "Без него окно можно вернуть, открыв Outloud ещё раз.";
 "Word" = "Слово";
 "Words" = "Слова";
+"Works" = "Работает";
 "Yesterday" = "Вчера";
 "You can also download it from its page." = "Её можно скачать и со страницы.";
 "You have %@. Outloud restarts by itself; your history and settings stay." = "У тебя %@. Outloud перезапустится сам, история и настройки останутся.";
@@ -549,3 +557,4 @@
 "“%@” isn’t complete. Download it again." = "«%@» скачана не до конца. Скачай её заново.";
 "↩" = "↩";
 "⌘↩" = "⌘↩";
+"⚠ A permission is missing…" = "⚠ Не хватает разрешения…";

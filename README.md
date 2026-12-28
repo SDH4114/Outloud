@@ -15,7 +15,7 @@ Dictation and transcription for macOS and Windows that runs entirely on your com
 - **Video and audio files**: MP4, MOV, MP3, WAV, M4A, FLAC and more; MKV and WebM with ffmpeg. Transcripts have times, export to TXT, SRT and VTT, and lead back to the original file.
 - **Sound editor.** Open any video or audio file just to listen, or record the microphone without turning it into text. Put as many sounds as you like on their own tracks: split clips, drag them along or to another track, trim and fade them by their edges, set each track's volume and side, mute it or hear it alone, and record on a new track while the others play. Record over a piece that went wrong, or add to it: by voice or from a file, anywhere or at the end. Cut, paste, fade, even out the volume, shorten long pauses, all with the keyboard if you like. The original file never changes; export to M4A, WAV, FLAC or (with ffmpeg) MP3.
 - **Translation.** Speak one language, get another typed. On a Mac it's done by Apple's translator; other languages, and Windows, need an assistant.
-- **Models**: Whisper, NVIDIA's Parakeet, GigaAM, Cohere Transcribe and Qwen3-ASR, with their accuracy and speed compared, or bring your own: a file, a folder, or a Hugging Face repository.
+- **Models**: Whisper, NVIDIA's Parakeet, GigaAM, Cohere Transcribe, Qwen3-ASR and Telegram's TinyASR, with their accuracy and speed compared, or bring your own: a file, a folder, or a Hugging Face repository.
 - **Voice inbox.** A second shortcut adds a thought to today's note in a folder of your choice, such as an Obsidian vault.
 - **Editing by voice.** Select text, say what to change.
 - **Your words.** Names you add, and names of files and functions from the project you're in, are spelled right.
@@ -55,7 +55,7 @@ The Windows version is built on a Mac too:
 ```sh
 brew install mingw-w64 cmake shaderc vulkan-headers spirv-headers rustup
 rustup toolchain install stable && rustup target add x86_64-pc-windows-gnu
-scripts/windows.sh                  # builds dist/Outloud-1.0.0-windows.zip
+scripts/windows.sh                  # builds dist/Outloud-1.1.0-windows.zip
 ```
 
 ## First launch
@@ -86,7 +86,7 @@ Languages downloaded for translation are macOS's own files, shared by all apps. 
 
 Your own model can be a `.gguf` or whisper.cpp `.bin` file with a speech model, and on a Mac also a folder with a multilingual Whisper or a Parakeet TDT for MLX (`.safetensors`).
 
-Whisper Turbo knows the most languages. Parakeet is several times faster, for 25 European languages. GigaAM Multilingual is fast too and was the most accurate in Azerbaijani by far, for 21 languages. The [measurements](docs/benchmarks.md) say more.
+Whisper Turbo knows the most languages. Parakeet is several times faster, for 25 European languages. GigaAM Multilingual is fast too and was the most accurate in Azerbaijani by far, for 21 languages. TinyASR is the smallest: 75 languages, about 35 MB for each group of them that you speak. The [measurements](docs/benchmarks.md) say more.
 
 ## Publish a version
 
@@ -105,8 +105,8 @@ How the code is laid out, how to test the engine and how to try the app without 
 
 ## Thanks
 
-The Parakeet models are NVIDIA's, under CC BY 4.0; Parakeet Ultra is Moondream's version of v3. GGUF models run on [transcribe-cpp](https://crates.io/crates/transcribe-cpp). The MLX port was written after [parakeet-mlx](https://github.com/senstella/parakeet-mlx) by senstella (Apache 2.0).
+The Parakeet models are NVIDIA's, under CC BY 4.0; Parakeet Ultra is Moondream's version of v3. GGUF models run on [transcribe-cpp](https://crates.io/crates/transcribe-cpp). The MLX port was written after [parakeet-mlx](https://github.com/senstella/parakeet-mlx) by senstella (Apache 2.0). [TinyASR](https://github.com/dkaraush/tinyasr) and its models are Telegram's.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except `outloud-tiny` (`crates/tiny/`), the separate program that runs TinyASR: it is under the [GPL 3.0 or later](crates/tiny/LICENSE), as TinyASR is.

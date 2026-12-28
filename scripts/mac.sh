@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 options=()
 [[ "${1:-}" == trial ]] && options=(--features trial)
+cargo build --release -p outloud-tiny
 cargo build --release -p outloud ${options[@]+"${options[@]}"}
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 app=dist/mac/Outloud.app
@@ -14,7 +15,9 @@ app=dist/mac/Outloud.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/outloud "$app/Contents/MacOS/Outloud"
-strip -x "$app/Contents/MacOS/Outloud"
+cp target/release/outloud-tiny "$app/Contents/MacOS/"
+strip -x "$app/Contents/MacOS/"{Outloud,outloud-tiny}
+cp crates/tiny/LICENSE "$app/Contents/Resources/outloud-tiny-license.txt"
 # MLX's shaders. The build leaves them in ~/.mlx and remembers that place, but looks beside the program first.
 shaders="$(strings target/release/outloud | grep '/\.mlx/lib/.*/mlx\.metallib$' | sort -u)"
 cp "$shaders" "$app/Contents/Resources/mlx.metallib"
@@ -32,6 +35,8 @@ done
 
 requirement=()
 [[ -n "${OUTLOUD_IDENTITY:-}" ]] || requirement=(-r='designated => identifier "com.amikolabs.outloud"')
+# Programs inside come first.
+codesign --force --options runtime --sign "${OUTLOUD_IDENTITY:--}" "$app/Contents/MacOS/outloud-tiny"
 codesign --force --options runtime ${requirement[@]+"${requirement[@]}"} --entitlements crates/app/assets/Outloud.entitlements \
     --sign "${OUTLOUD_IDENTITY:--}" "$app"
 codesign --verify --strict "$app"

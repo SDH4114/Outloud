@@ -1,4 +1,5 @@
 " · press again to finish" = " · 再按一次结束";
+"%@ didn’t reach Outloud. The system or another app may be taking it: choose another shortcut below." = "%@ 没有传到 Outloud。可能被系统或其他应用占用：请在下方选择别的快捷键。";
 "%@ What you said is kept on the Sound page." = "%@ 你说的话已保存在“声音”页面。";
 "%@ cancels" = "按 %@ 取消";
 "%@ downloaded" = "已下载 %@";
@@ -77,12 +78,15 @@
 "By NVIDIA. Several times faster than Whisper, for 25 European languages only" = "来自 NVIDIA。比 Whisper 快数倍，仅支持 25 种欧洲语言";
 "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia" = "来自 Sber。支持欧洲、高加索和中亚的 21 种语言，快速且非常准确";
 "By Sber. Russian and English only, small and fast" = "来自 Sber。仅俄语和英语，小巧快速";
+"By Telegram. 75 languages, about 35 MB for each group you speak" = "来自 Telegram。75 种语言，你说的每组语言约 35 MB";
 "Cancel" = "取消";
 "Cancelled" = "已取消";
 "Can’t translate %@. It needs an assistant that knows both" = "无法翻译 %@。需要同时懂这两种语言的助手";
 "Centre" = "居中";
 "Changes the selected text as you ask. Needs an assistant." = "按你说的修改选中的文字。需要助手。";
 "Check now" = "立即检查";
+"Check Permissions…" = "检查权限…";
+"Check" = "检查";
 "Choose a folder for the inbox in Settings" = "请在设置中选择笔记文件夹";
 "Choose a folder" = "选择文件夹";
 "Choose an assistant in Settings to edit by voice" = "请在设置中选择助手以使用语音编辑";
@@ -309,6 +313,7 @@
 "Play or pause" = "播放或暂停";
 "Play sounds on" = "播放声音的设备";
 "Playback" = "播放";
+"Press %@ now" = "现在按 %@";
 "Press" = "按下";
 "Press it again to finish. Drop a video or audio file anywhere here to get its text." = "再按一次即可结束。把视频或音频文件拖到这里任意位置即可得到文字。";
 "Press keys…" = "请按键…";
@@ -461,9 +466,11 @@
 "To download" = "可下载";
 "To hear you" = "为了听到你说话";
 "To inbox" = "存入笔记";
+"To start dictating in any app" = "为了在任何应用中开始听写";
 "To the end" = "到末尾";
 "To the start" = "到开头";
 "To type for you and notice the shortcut" = "为了替你输入并响应快捷键";
+"To type for you and notice the shortcut. If it’s on in System Settings already, remove Outloud from that list and add it again." = "为了替你输入并响应快捷键。如果系统设置中已经开启，请将 Outloud 从列表中移除后重新添加。";
 "Today" = "今天";
 "Top" = "顶部";
 "Track %@" = "轨道 %@";
@@ -517,6 +524,7 @@
 "Without it, open Outloud again to get its window back." = "关闭后，再次打开 Outloud 即可找回窗口。";
 "Word" = "词语";
 "Words" = "词语";
+"Works" = "正常";
 "Yesterday" = "昨天";
 "You can also download it from its page." = "也可以从发布页面下载。";
 "You have %@. Outloud restarts by itself; your history and settings stay." = "当前版本为 %@。Outloud 会自动重新启动；历史记录和设置都会保留。";
@@ -548,3 +556,4 @@
 "“%@” isn’t complete. Download it again." = "“%@”不完整。请重新下载。";
 "↩" = "↩";
 "⌘↩" = "⌘↩";
+"⚠ A permission is missing…" = "⚠ 缺少权限…";

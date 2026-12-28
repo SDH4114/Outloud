@@ -90,6 +90,8 @@ mod driver {
         match command {
             "press" => app.act(purpose(argument), Action::Start),
             "release" => app.act(purpose(argument), Action::Finish),
+            "check-shortcut" => app.check_shortcut(),
+            "shortcut" => shell::press_shortcut(),
             "cancel" => app.dictation.discard(),
             "toggle" => app.toggle_dictation(purpose(argument)),
             "file" => app.files.add(vec![argument.into()], false),

@@ -59,16 +59,16 @@ fn percent((wrong, all): (usize, usize)) -> f64 {
     100.0 * wrong as f64 / all.max(1) as f64
 }
 
-fn model(id: &str) -> Outcome<PathBuf> {
+fn model(id: &str, languages: &[String]) -> Outcome<PathBuf> {
     // A path from here looks just like the name of a repository.
     if Path::new(id).exists() {
         let path = std::path::absolute(id)?;
         store::format(&path)?;
         return Ok(path);
     }
-    match store::local(id) {
+    match store::local(id).filter(|_| !store::lacks(id, languages)) {
         Some(path) => Ok(path),
-        None => Ok(store::download(id, &Cancel::default(), &mut |_| ())?),
+        None => Ok(store::download(id, languages, &Cancel::default(), &mut |_| ())?),
     }
 }
 
@@ -103,7 +103,7 @@ fn run() -> Outcome<()> {
     match (command.as_str(), &rest[..]) {
         ("get", ids) => {
             for id in ids {
-                let (path, time) = timed(|| model(id));
+                let (path, time) = timed(|| model(id, &options.languages));
                 println!("{} | {} ms", path?.display(), time.as_millis());
             }
         }
@@ -121,7 +121,7 @@ fn run() -> Outcome<()> {
         ("live", [list, id]) => live(id, &clips(Path::new(list))?, &options, verbose)?,
         ("transcribe", [file, id]) => {
             let speech = Speech::default();
-            speech.load(&model(id)?)?;
+            speech.load(&model(id, &options.languages)?)?;
             let (samples, reading) = timed(|| media::samples(Path::new(file), &Cancel::default()));
             let samples: Arc<[f32]> = samples?.into();
             let seconds = samples.len() / 16_000;
@@ -155,7 +155,7 @@ fn clips(list: &Path) -> Outcome<Vec<(Clip, Arc<[f32]>)>> {
 }
 
 fn bench(id: &str, clips: &[(Clip, Arc<[f32]>)], options: &DecodeOptions, verbose: bool) -> Outcome<()> {
-    let path = model(id)?;
+    let path = model(id, &options.languages)?;
     let speech = Speech::default();
     let (loaded, load) = timed(|| speech.load(&path));
     loaded?;
@@ -189,7 +189,7 @@ fn bench(id: &str, clips: &[(Clip, Arc<[f32]>)], options: &DecodeOptions, verbos
 /// Speech arrives as fast as it was spoken, and decoding takes as long as it takes, as in the app.
 fn live(id: &str, clips: &[(Clip, Arc<[f32]>)], options: &DecodeOptions, verbose: bool) -> Outcome<()> {
     let speech = Speech::default();
-    speech.load(&model(id)?)?;
+    speech.load(&model(id, &options.languages)?)?;
     let quick = DecodeOptions { short_window: true, ..options.clone() };
     let (mut shown, mut changed, mut firsts) = (0, 0, vec![]);
     let (mut plain, mut kept) = ((0, 0), (0, 0));

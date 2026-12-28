@@ -1,4 +1,5 @@
 " · press again to finish" = " · bitirmek için tekrar basın";
+"%@ didn’t reach Outloud. The system or another app may be taking it: choose another shortcut below." = "%@ Outloud’a ulaşmadı. Sistem veya başka bir uygulama alıyor olabilir: aşağıdan başka bir kestirme seçin.";
 "%@ What you said is kept on the Sound page." = "%@ Söyledikleriniz Ses sayfasında saklandı.";
 "%@ cancels" = "%@ iptal eder";
 "%@ downloaded" = "%@ indirildi";
@@ -77,12 +78,15 @@
 "By NVIDIA. Several times faster than Whisper, for 25 European languages only" = "NVIDIA’dan. Whisper’dan kat kat hızlı, yalnızca 25 Avrupa dili için";
 "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia" = "Sber’den. Avrupa, Kafkasya ve Orta Asya’nın 21 dilinde hızlı ve çok doğru";
 "By Sber. Russian and English only, small and fast" = "Sber’den. Yalnızca Rusça ve İngilizce, küçük ve hızlı";
+"By Telegram. 75 languages, about 35 MB for each group you speak" = "Telegram’dan. 75 dil, konuştuğunuz her grup için yaklaşık 35 MB";
 "Cancel" = "Vazgeç";
 "Cancelled" = "İptal edildi";
 "Can’t translate %@. It needs an assistant that knows both" = "Çevrilemiyor: %@. İkisini de bilen bir asistan gerekir";
 "Centre" = "Orta";
 "Changes the selected text as you ask. Needs an assistant." = "Seçili metni istediğiniz gibi değiştirir. Asistan gerekir.";
 "Check now" = "Şimdi denetle";
+"Check Permissions…" = "İzinleri denetle…";
+"Check" = "Denetle";
 "Choose a folder for the inbox in Settings" = "Ayarlar’da notlar için bir klasör seçin";
 "Choose a folder" = "Klasör seç";
 "Choose an assistant in Settings to edit by voice" = "Sesle düzenlemek için Ayarlar’da bir asistan seçin";
@@ -309,6 +313,7 @@
 "Play or pause" = "Çal veya duraklat";
 "Play sounds on" = "Seslerin çalınacağı yer";
 "Playback" = "Çalma";
+"Press %@ now" = "Şimdi %@ tuşlarına basın";
 "Press" = "Basın:";
 "Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Bitirmek için yeniden basın. Metnini almak için buraya bir video veya ses dosyası bırakın.";
 "Press keys…" = "Tuşlara basın…";
@@ -461,9 +466,11 @@
 "To download" = "İndirilebilir";
 "To hear you" = "Sizi duymak için";
 "To inbox" = "Notlara";
+"To start dictating in any app" = "Her uygulamada dikteye başlamak için";
 "To the end" = "Sona";
 "To the start" = "Başa";
 "To type for you and notice the shortcut" = "Sizin için yazmak ve kestirmeyi fark etmek için";
+"To type for you and notice the shortcut. If it’s on in System Settings already, remove Outloud from that list and add it again." = "Sizin için yazmak ve kestirmeyi fark etmek için. Sistem Ayarları’nda zaten açıksa Outloud’u listeden kaldırıp yeniden ekleyin.";
 "Today" = "Bugün";
 "Top" = "Üstte";
 "Track %@" = "Parça %@";
@@ -517,6 +524,7 @@
 "Without it, open Outloud again to get its window back." = "Bu olmadan, pencereyi geri getirmek için Outloud’u yeniden açın.";
 "Word" = "Sözcük";
 "Words" = "Sözcükler";
+"Works" = "Çalışıyor";
 "Yesterday" = "Dün";
 "You can also download it from its page." = "Sayfasından da indirebilirsiniz.";
 "You have %@. Outloud restarts by itself; your history and settings stay." = "Sizdeki sürüm %@. Outloud kendiliğinden yeniden başlar; geçmişiniz ve ayarlarınız kalır.";
@@ -548,3 +556,4 @@
 "“%@” isn’t complete. Download it again." = "“%@” eksik. Yeniden indirin.";
 "↩" = "↩";
 "⌘↩" = "⌘↩";
+"⚠ A permission is missing…" = "⚠ Bir izin eksik…";

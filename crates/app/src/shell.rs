@@ -292,6 +292,10 @@ fn tell(change: impl Fn(&mut Watched) -> Option<Action>) {
         }
     });
     for (purpose, action) in actions {
+        if app().is_checked_by(purpose) {
+            SHELL.with_borrow_mut(|shell| shell.watched.iter_mut().for_each(|w| w.logic.reset()));
+            return;
+        }
         app().act(purpose, action);
     }
     if is_hands_free && !app().dictation.shown().is_hands_free {
@@ -312,6 +316,16 @@ fn hot_key(id: u32, pressed: bool) {
         None if pressed => w.logic.interrupt(),
         _ => None,
     });
+}
+
+/// Presses and lets go of the shortcut for dictation, as if the system had told us.
+#[cfg(feature = "trial")]
+pub fn press_shortcut() {
+    let id = SHELL.with_borrow(|shell| shell.watched.iter().find(|w| w.purpose == Purpose::Dictate).and_then(|w| w.hot).map(|k| k.id()));
+    if let Some(id) = id {
+        hot_key(id, true);
+        hot_key(id, false);
+    }
 }
 
 fn lone(event: LoneEvent) {
@@ -414,6 +428,7 @@ struct MenuState {
     targets: Vec<String>,
     model: String,
     models: Vec<(String, String)>,
+    lacks_permission: bool,
 }
 
 impl MenuState {
@@ -432,6 +447,7 @@ impl MenuState {
             targets: app.translations(),
             model,
             models: app.models.all().into_iter().filter(|m| is_ready(&m.id)).map(|m| (m.id, m.name)).collect(),
+            lacks_permission: app.look(|v| !(v.can_hear && v.can_type)),
         }
     }
 }
@@ -497,6 +513,8 @@ fn tray_menu(state: &MenuState) -> Menu {
     items.push(Box::new(line()));
     items.push(Box::new(item("open", "Open Outloud", true, None)));
     items.push(Box::new(item("settings", "Settings…", true, None)));
+    let check = if state.lacks_permission { "⚠ A permission is missing…" } else { "Check Permissions…" };
+    items.push(Box::new(item("permissions", check, true, None)));
     items.push(Box::new(line()));
     items.push(Box::new(item("quit", "Quit Outloud", true, None)));
     for item in &items {
@@ -572,7 +590,8 @@ fn chosen(id: &MenuId) {
             app.desk.perform(Command::Record);
         }
         "open" => app.show(None),
-        "settings" => app.show(Some(Place::Settings)),
+        // Its first card.
+        "settings" | "permissions" => app.show(Some(Place::Settings)),
         "quit" => app.quit(),
         other => {
             if let Some(code) = other.strip_prefix("translate:") {

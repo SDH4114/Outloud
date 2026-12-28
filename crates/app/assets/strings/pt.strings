@@ -1,4 +1,5 @@
 " · press again to finish" = " · pressione de novo para terminar";
+"%@ didn’t reach Outloud. The system or another app may be taking it: choose another shortcut below." = "%@ não chegou ao Outloud. Talvez o sistema ou outro app esteja usando: escolha outro atalho abaixo.";
 "%@ What you said is kept on the Sound page." = "%@ O que você disse está guardado na página Som.";
 "%@ cancels" = "%@ cancela";
 "%@ downloaded" = "%@ baixado";
@@ -77,12 +78,15 @@
 "By NVIDIA. Several times faster than Whisper, for 25 European languages only" = "Da NVIDIA. Várias vezes mais rápido que o Whisper, só para 25 idiomas europeus";
 "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia" = "Da Sber. Rápido e muito preciso em 21 idiomas da Europa, do Cáucaso e da Ásia Central";
 "By Sber. Russian and English only, small and fast" = "Da Sber. Só russo e inglês, pequeno e rápido";
+"By Telegram. 75 languages, about 35 MB for each group you speak" = "Do Telegram. 75 idiomas, cerca de 35 MB por grupo que você fala";
 "Cancel" = "Cancelar";
 "Cancelled" = "Cancelado";
 "Can’t translate %@. It needs an assistant that knows both" = "Não dá para traduzir %@. É preciso um assistente que saiba os dois";
 "Centre" = "Centro";
 "Changes the selected text as you ask. Needs an assistant." = "Muda o texto selecionado como você pedir. Precisa de um assistente.";
 "Check now" = "Verificar agora";
+"Check Permissions…" = "Verificar permissões…";
+"Check" = "Verificar";
 "Choose a folder for the inbox in Settings" = "Escolha uma pasta para as notas nos Ajustes";
 "Choose a folder" = "Escolher uma pasta";
 "Choose an assistant in Settings to edit by voice" = "Escolha um assistente nos Ajustes para editar por voz";
@@ -309,6 +313,7 @@
 "Play or pause" = "Tocar ou pausar";
 "Play sounds on" = "Tocar sons em";
 "Playback" = "Reprodução";
+"Press %@ now" = "Pressione %@ agora";
 "Press" = "Pressione";
 "Press it again to finish. Drop a video or audio file anywhere here to get its text." = "Pressione de novo para terminar. Solte um vídeo ou áudio em qualquer lugar aqui para obter o texto.";
 "Press keys…" = "Pressione as teclas…";
@@ -461,9 +466,11 @@
 "To download" = "Para baixar";
 "To hear you" = "Para ouvir você";
 "To inbox" = "Para as notas";
+"To start dictating in any app" = "Para começar a ditar em qualquer app";
 "To the end" = "Ir para o fim";
 "To the start" = "Ir para o início";
 "To type for you and notice the shortcut" = "Para digitar por você e perceber o atalho";
+"To type for you and notice the shortcut. If it’s on in System Settings already, remove Outloud from that list and add it again." = "Para digitar por você e perceber o atalho. Se já estiver ativado nos Ajustes do Sistema, remova o Outloud da lista e adicione-o de novo.";
 "Today" = "Hoje";
 "Top" = "Em cima";
 "Track %@" = "Faixa %@";
@@ -517,6 +524,7 @@
 "Without it, open Outloud again to get its window back." = "Sem ele, abra o Outloud de novo para recuperar a janela.";
 "Word" = "Palavra";
 "Words" = "Palavras";
+"Works" = "Funciona";
 "Yesterday" = "Ontem";
 "You can also download it from its page." = "Você também pode baixá-la na página dela.";
 "You have %@. Outloud restarts by itself; your history and settings stay." = "Você tem a %@. O Outloud reinicia sozinho; seu histórico e seus ajustes ficam.";
@@ -548,3 +556,4 @@
 "“%@” isn’t complete. Download it again." = "“%@” não está completo. Baixe de novo.";
 "↩" = "↩";
 "⌘↩" = "⌘↩";
+"⚠ A permission is missing…" = "⚠ Falta uma permissão…";

@@ -309,7 +309,7 @@ fn swap_files(new: &Path, folder: &Path) -> io::Result<()> {
 /// Clears away what the last update left on Windows, where the old program was still running.
 fn tidy() {
     if let Some(folder) = sys::own_place().filter(|_| cfg!(windows)) {
-        for name in ["Outloud.exe", "outloud-cli.exe", "WebView2Loader.dll"] {
+        for name in ["Outloud.exe", "outloud-cli.exe", "outloud-tiny.exe", "WebView2Loader.dll"] {
             let _ = fs::remove_file(aside(&folder.join(name)));
         }
     }

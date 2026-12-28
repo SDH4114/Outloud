@@ -2,11 +2,11 @@
 
 use super::{
     Item,
-    parts::{Card, Chips, Choice, ChoiceRow, FolderRow, IconButton, MenuButton, PermissionRows, Row, SettingsPage, ShortcutField, TextArea, TextField, ToggleRow},
+    parts::{Card, Chips, Choice, ChoiceRow, FolderRow, Icon, IconButton, MenuButton, PermissionRows, Row, SettingsPage, ShortcutField, TextArea, TextField, ToggleRow},
     use_topic,
 };
 use crate::{
-    app::{Topic, app},
+    app::{Heard, Topic, app},
     assistant,
     audio::{self, Cue, SoundDevice},
     dialogs::{Button, Question},
@@ -54,11 +54,11 @@ pub fn Main() -> Element {
     let p = app().preferences();
     let microphones = use_resource(|| away(audio::microphones));
     let microphones = microphones.read().clone().flatten().unwrap_or_default();
-    let lacks = app().look(|v| !(v.can_hear && v.can_type));
     let modes = named(&[(Mode::Automatic, "Hold or tap"), (Mode::Hold, "Only hold"), (Mode::Toggle, "Press to start and stop")]);
     rsx! {
         SettingsPage {
-            if lacks { Card { title: "Permissions", PermissionRows {} } }
+            // Always here, so that there is one place to look when something doesn’t work.
+            Card { title: "Permissions", PermissionRows {} if p.dictate.is_some() { ShortcutCheck {} } }
             Card { title: "Dictation",
                 ShortcutRow { purpose: Purpose::Dictate, info: "Types what you say into the app in front.", shortcut: p.dictate.clone(), standard: Shortcut::DICTATE, set: move |s| app().set(|p| p.dictate = s) }
                 ChoiceRow {
@@ -72,6 +72,30 @@ pub fn Main() -> Element {
             }
             Card { title: "Languages", Languages {} Translation {} if sys::HAS_TRANSLATOR { Downloaded {} } }
             History {}
+        }
+    }
+}
+
+/// Several apps can have the same shortcut, and only trying shows who gets it.
+#[component]
+fn ShortcutCheck() -> Element {
+    use_topic(Topic::View);
+    use_topic(Topic::Preferences);
+    let keys = app().prefer(|p| p.dictate.as_ref().map(Shortcut::label)).unwrap_or_default();
+    let heard = app().look(|v| v.shortcut);
+    let note = match heard {
+        Heard::Untried | Heard::Yes => t("To start dictating in any app"),
+        Heard::Waiting(_) => tf("Press %@ now", &[&keys]),
+        Heard::No => tf("%@ didn’t reach Outloud. The system or another app may be taking it: choose another shortcut below.", &[&keys]),
+    };
+    rsx! {
+        Row { title: "Shortcut", note, warns: heard == Heard::No,
+            if heard == Heard::Yes { span { class: "good", Icon { name: "circle-check" } {t("Works")} } }
+            if matches!(heard, Heard::Waiting(_)) {
+                i { class: "busy" }
+            } else {
+                button { onclick: move |_| app().check_shortcut(), {t("Check")} }
+            }
         }
     }
 }

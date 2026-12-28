@@ -51,6 +51,54 @@ pub enum Format {
     Ggml(PathBuf),
     /// A folder with `config.json` and `.safetensors`.
     Mlx,
+    /// A folder with TinyASR's files.
+    Tiny,
+}
+
+/// Many small models that go as one: which of its files are downloaded depends on the languages someone speaks.
+pub const TINY: &str = "TelegramMessenger/TinyASR";
+/// Tells speech from silence, and one language from another.
+const TINY_ALWAYS: [&str; 2] = ["silero_vad.onnx.gz", "tinylid.bin.gz"];
+/// The languages of each model, which are its file's name too.
+const TINY_MODELS: [&str; 38] = [
+    "am", "ar", "be", "bg-sr-hr-bs-sl-mk", "bn", "el", "en-es-it-pt", "en-fa", "en-km", "en-ru-uk", "fa", "fr-de", "gu-bn-pa-si-or-as",
+    "he", "hi-mr-ur", "hu-fi-et", "id-ms", "ja", "ka-hy", "kk-ky", "ko", "ku", "lt-lv", "mn", "my", "nl-sv-no-da-is-af", "pl-cs-sk",
+    "ro-sq", "ta-te-kn-ml", "tg", "th-lo", "tk", "tr-az", "tt-ba", "uz", "vi", "yue", "zh",
+];
+
+/// The files TinyASR needs for these languages: as few as will do. English when it knows none of them.
+fn tiny_files(languages: &[String]) -> Vec<String> {
+    let knows = |model: &str, language: &str| model.split('-').any(|l| l == language);
+    let mut left: Vec<&str> = languages.iter().map(String::as_str).filter(|l| TINY_MODELS.iter().any(|m| knows(m, l))).collect();
+    if left.is_empty() {
+        left.push("en");
+    }
+    let mut files: Vec<String> = TINY_ALWAYS.iter().map(|f| format!("models/{f}")).collect();
+    while !left.is_empty() {
+        let count = |model: &str| left.iter().filter(|l| knows(model, l)).count();
+        // The first of the best, so that it's always the same one.
+        let best = TINY_MODELS.iter().rev().max_by_key(|m| count(m)).expect("there are models");
+        left.retain(|l| !knows(best, l));
+        files.push(format!("models/{best}.tzf.gz"));
+    }
+    files
+}
+
+/// TinyASR's files in a folder, of whatever languages.
+fn tiny_in(folder: &Path) -> Vec<String> {
+    let mut names = contents(&folder.join("models"));
+    names.retain(|n| (n.ends_with(".tzf.gz") || TINY_ALWAYS.contains(&n.as_str())) && folder.join("models").join(n).is_file());
+    names.into_iter().map(|n| format!("models/{n}")).collect()
+}
+
+fn is_tiny(folder: &Path) -> bool {
+    let files = tiny_in(folder);
+    TINY_ALWAYS.iter().all(|f| files.contains(&format!("models/{f}"))) && files.len() > TINY_ALWAYS.len()
+}
+
+/// Whether the model is here, but not for all of these languages.
+pub fn lacks(id: &str, languages: &[String]) -> bool {
+    id == TINY && local(id).is_some_and(|folder| tiny_files(languages).iter().any(|f| !folder.join(f).is_file()))
 }
 
 fn is_ggml(name: &str) -> bool {
@@ -65,6 +113,9 @@ pub fn name(path: &Path) -> String {
 pub fn format(path: &Path) -> Result<Format> {
     if path.is_file() {
         return if is_ggml(&name(path)) { Ok(Format::Ggml(path.to_path_buf())) } else { Err(Error::UnsupportedModel(name(path))) };
+    }
+    if is_tiny(path) {
+        return Ok(Format::Tiny);
     }
     let config = fs::read(path.join("config.json")).map_err(|_| Error::ModelIncomplete(name(path)))?;
     if !is_mlx_speech(&config) {
@@ -124,7 +175,7 @@ fn snapshots(whole: &Path) -> Vec<PathBuf> {
 fn find(whole: &Path, file: Option<&str>) -> Option<PathBuf> {
     snapshots(whole).into_iter().find_map(|snapshot| match file {
         Some(file) => Some(snapshot.join(file)).filter(|f| f.is_file()),
-        None => is_complete(&snapshot).then_some(snapshot),
+        None => (is_complete(&snapshot) || is_tiny(&snapshot)).then_some(snapshot),
     })
 }
 
@@ -158,6 +209,7 @@ pub fn inspect(path: &Path) -> Result<u64> {
             check_ggml(&file)?;
             Ok(size(&file) / 1_000_000)
         }
+        Format::Tiny => Ok(tiny_in(path).iter().map(|n| size(&path.join(n))).sum::<u64>() / 1_000_000),
         Format::Mlx if cfg!(target_os = "macos") => Ok(contents(path).iter().map(|n| size(&path.join(n))).sum::<u64>() / 1_000_000),
         Format::Mlx => Err(Error::MlxElsewhere(name(path))),
     }
@@ -234,7 +286,7 @@ pub fn delete(id: &str) -> std::io::Result<()> {
 fn delete_from(whole: &Path, file: Option<&str>) -> std::io::Result<()> {
     let mut freed = HashSet::new();
     for snapshot in snapshots(whole) {
-        let names = file.map_or_else(|| contents(&snapshot).into_iter().filter(|n| is_wanted(n)).collect(), |f| vec![f.to_string()]);
+        let names = file.map_or_else(|| contents(&snapshot).into_iter().filter(|n| is_wanted(n)).chain(tiny_in(&snapshot)).collect(), |f| vec![f.to_string()]);
         for link in names.iter().map(|name| snapshot.join(name)) {
             // The cache holds links to the real files.
             freed.extend(fs::canonicalize(&link));
@@ -314,6 +366,9 @@ pub fn clean_id(text: &str) -> String {
 pub fn offers(text: &str) -> Result<Vec<(String, u64)>> {
     let id = clean_id(text);
     let (repository, file) = split(&id).ok_or_else(|| Error::NotOnHub(id.clone()))?;
+    if repository == TINY {
+        return Ok(all().into_iter().filter(|m| m.id == TINY).map(|m| (m.id, m.megabytes)).collect());
+    }
     let listing = list(&repository)?;
     let mut found: Vec<_> = listing
         .siblings
@@ -341,11 +396,13 @@ fn is_wanted(name: &str) -> bool {
         || name.ends_with(".safetensors") && !name.contains('/')
 }
 
-/// Downloads a model; stopped or cut off, the next try goes on where it was.
-pub fn download(id: &str, cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Result<PathBuf> {
+/// Downloads a model; stopped or cut off, the next try goes on where it was. Only TinyASR asks for the languages.
+pub fn download(id: &str, languages: &[String], cancel: &Cancel, progress: &mut dyn FnMut(f64)) -> Result<PathBuf> {
     let (repository, file) = split(id).ok_or_else(|| Error::NotOnHub(id.into()))?;
     let listing = list(&repository)?;
-    let wanted: Vec<_> = listing.siblings.iter().filter(|f| file.map_or_else(|| is_wanted(&f.rfilename), |w| w == f.rfilename)).collect();
+    let tiny = if id == TINY { tiny_files(languages) } else { vec![] };
+    let is_wanted = |name: &str| if id == TINY { tiny.iter().any(|f| f == name) } else { file.map_or_else(|| is_wanted(name), |w| w == name) };
+    let wanted: Vec<_> = listing.siblings.iter().filter(|f| is_wanted(&f.rfilename)).collect();
     if wanted.is_empty() {
         return Err(Error::NotOnHub(id.into()));
     }
@@ -521,6 +578,8 @@ pub fn all() -> Vec<SpeechModel> {
         ]);
     }
     models.extend([
+        model(TINY, "TinyASR",
+            "By Telegram. 75 languages, about 35 MB for each group you speak", 40, Some(9.3), 60.8),
         model("handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/gigaam-multilingual-v2-e2e-rnnt-Q4_K_M.gguf", "GigaAM Multilingual v2",
             "By Sber. Fast and very accurate in 21 languages of Europe, the Caucasus and Central Asia", 465, Some(5.1), 56.3),
         model("handy-computer/gigaam-v4-e2e-rnnt-gguf/gigaam-v4-e2e-rnnt-Q8_0.gguf", "GigaAM v4",
@@ -565,8 +624,40 @@ mod tests {
         let all = all();
         assert_eq!(standard().name, "Whisper Turbo");
         assert!(all.iter().all(|m| split(&m.id).is_some_and(|(_, file)| file.is_some() == m.is_ggml())));
-        assert!(cfg!(target_os = "macos") || all.iter().all(SpeechModel::is_ggml));
+        assert!(cfg!(target_os = "macos") || all.iter().all(|m| m.is_ggml() || m.id == TINY));
         assert_eq!(all.iter().map(|m| &m.name).collect::<HashSet<_>>().len(), all.len());
+    }
+
+    #[test]
+    fn tiny_takes_only_the_files_it_needs() {
+        let files = |languages: &[&str]| -> Vec<String> {
+            let all = tiny_files(&languages.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+            assert!(TINY_ALWAYS.iter().all(|f| all.contains(&format!("models/{f}"))));
+            all[TINY_ALWAYS.len()..].iter().map(|f| f.trim_start_matches("models/").trim_end_matches(".tzf.gz").to_string()).collect()
+        };
+        assert_eq!(files(&["az", "ru", "en"]), ["en-ru-uk", "tr-az"]);
+        assert_eq!(files(&["en", "es", "en"]), ["en-es-it-pt"]);
+        assert_eq!(files(&["cy"]), files(&["en"]));
+        assert_eq!(files(&[]).len(), 1);
+    }
+
+    #[test]
+    fn tiny_is_whole_with_one_language_and_can_be_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let whole = folder.path().join("repository");
+        let snapshot = whole.join("snapshots/1");
+        let add = |name: &str| {
+            let blob = whole.join("blobs").join(name);
+            fs::create_dir_all(blob.parent().unwrap()).unwrap();
+            fs::write(&blob, "x").unwrap();
+            place(&blob, &snapshot.join("models").join(name)).unwrap();
+        };
+        TINY_ALWAYS.iter().for_each(|f| add(f));
+        assert!(find(&whole, None).is_none());
+        add("en-ru-uk.tzf.gz");
+        assert_eq!(format(&find(&whole, None).unwrap()), Ok(Format::Tiny));
+        delete_from(&whole, None).unwrap();
+        assert!(!whole.exists());
     }
 
     #[test]
